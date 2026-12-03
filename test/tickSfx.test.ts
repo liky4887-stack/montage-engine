@@ -52,6 +52,8 @@ describe('tick SFX selection', () => {
     const expr = tickExpression(ticks, -18);
     expect(expr.split('between(t,').length - 1).toBe(ticks.length);
     expect(expr).toContain('exp(-');
+    // decay must be bounded for all t (abs), or ffmpeg turns 0*Inf into NaN
+    expect(expr).toMatch(/exp\(-[0-9.]+\*abs\(t-/);
     const fc = buildTickMixFilter(ticks, -18, 20);
     expect(fc).toContain('aevalsrc');
     expect(fc).toContain('amix=inputs=2:duration=first:normalize=0');

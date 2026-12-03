@@ -72,6 +72,39 @@ export function hasStyledWords(words: StyledWord[]): boolean {
   return words.some((w) => w.style && (w.style.font || w.style.color || w.style.italic));
 }
 
+// Arabic/Hebrew ranges. Used to pick the RTL emission path below.
+const RTL_RE = /[\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+
+// libass quirk (measured 2026-12-04 against the vendored ffmpeg/libass): a
+// mid-line override tag (\fn, \1c, \i) splits the line into shaping runs.
+// libass still lays the RUNS out right-to-left, but words inside a multi-word
+// run are emitted in logical order, so "lama fa'alt <kw>dhunub</kw>
+// al-khalawat" displays with the pre-keyword pair unswapped. Workaround: for
+// RTL cues containing styled words, emit each plain run with its words
+// pre-reversed; the run-level RTL layout then yields the correct visual
+// order. Unstyled RTL cues shape correctly and are left untouched. If libass
+// fixes run-internal bidi, this path must be reverted (it will double-reverse).
+function rtlCueText(cue: StyledWord[], baseFont: string, primary: string): string {
+  const tokens: string[] = [];
+  let plain: string[] = [];
+  const flush = () => {
+    if (plain.length) {
+      tokens.push(plain.reverse().join(' '));
+      plain = [];
+    }
+  };
+  for (const w of cue) {
+    if (w.style && (w.style.font || w.style.color || w.style.italic)) {
+      flush();
+      tokens.push(styledWordText(w, baseFont, primary));
+    } else {
+      plain.push(assEscape(w.word));
+    }
+  }
+  flush();
+  return tokens.join(' ');
+}
+
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
@@ -106,7 +139,13 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const lines = cues.map((cue) => {
     const start = assTime(cue[0].start);
     const end = assTime(cue[cue.length - 1].end);
-    const text = entranceTag + cue.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
+    const cueWords = cue as StyledWord[];
+    const hasStyled = cueWords.some((w) => w.style && (w.style.font || w.style.color || w.style.italic));
+    const body =
+      hasStyled && cueWords.some((w) => RTL_RE.test(w.word))
+        ? rtlCueText(cueWords, opts.baseFont, opts.primaryColor)
+        : cueWords.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
+    const text = entranceTag + body;
     return `Dialogue: 0,${start},${end},Base,,0,0,0,,${text}`;
   });
 

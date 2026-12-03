@@ -44,4 +44,31 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).not.toContain('te{xt');
     expect(ass).toContain('\\fnEvil');
   });
+
+  it('pre-reverses plain runs in RTL cues with styled keywords (libass run-split workaround)', () => {
+    // libass splits a line at mid-line override tags and then emits words
+    // inside each resulting run in logical order; run order is still RTL.
+    // buildAss compensates by pre-reversing words within each plain run.
+    const rtl = [
+      { word: 'لما', start: 0, end: 0.5 },
+      { word: 'فعلت', start: 0.5, end: 1 },
+      { word: 'ذنوب', start: 1, end: 1.4, style: { font: 'Noto Naskh Arabic', color: '#FF3B30' } },
+      { word: 'الخلوات', start: 1.4, end: 2 },
+    ];
+    const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF' });
+    // plain run "لما فعلت" must be emitted pre-reversed as "فعلت لما";
+    // the styled keyword keeps its inline overrides untouched.
+    expect(ass).toContain('فعلت لما {\\fnNoto Naskh Arabic\\1c&H303BFF}ذنوب{\\fnNoto Kufi Arabic\\1c&HFFFFFF} الخلوات');
+    expect(ass).not.toContain('لما فعلت {');
+  });
+
+  it('leaves unstyled RTL cues in logical order (libass shapes them correctly)', () => {
+    const rtl = [
+      { word: 'لو', start: 0, end: 0.5 },
+      { word: 'اتقيت', start: 0.5, end: 1 },
+      { word: 'الله', start: 1, end: 1.5 },
+    ];
+    const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF' });
+    expect(ass).toContain('لو اتقيت الله');
+  });
 });

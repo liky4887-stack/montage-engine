@@ -59,6 +59,8 @@ function num(n: number): string {
 
 // One aevalsrc term per tick: chirp with quadratic phase (falling pitch),
 // exponential decay, gated to its own window. Volume in dB applied to gain.
+// The decay uses abs(t-t0): ffmpeg evaluates every term at every t, and a bare
+// exp(-k*(t-t0)) overflows to Inf for t<t0, turning 0*Inf into NaN downstream.
 export function tickExpression(ticks: Tick[], volumeDb: number): string {
   const scale = Math.pow(10, volumeDb / 20);
   const terms = ticks.map((tk) => {
@@ -68,7 +70,7 @@ export function tickExpression(ticks: Tick[], volumeDb: number): string {
     const g = num(tk.gain * scale);
     const sweep = num((tk.f1 - tk.f0) / (2 * tk.dur));
     // phase = 2*PI*(f0*u + ((f1-f0)/(2*dur))*u^2), u = t - t0
-    return `between(t,${t0},${t1})*${g}*sin(6.2831853*(${num(tk.f0)}*(t-${t0})+${sweep}*pow(t-${t0},2)))*exp(-${num(3.5 / tk.dur)}*(t-${t0}))`;
+    return `between(t,${t0},${t1})*${g}*sin(6.2831853*(${num(tk.f0)}*(t-${t0})+${sweep}*pow(t-${t0},2)))*exp(-${num(3.5 / tk.dur)}*abs(t-${t0}))`;
   });
   return terms.join('+') || '0';
 }
