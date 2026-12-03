@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAss, hasStyledWords, hexToAss } from '../src/tools/ass.js';
+import { buildAss, hasStyledWords, hexToAss, REFERENCE_CAPTION_STYLE } from '../src/tools/ass.js';
 
 const words = [
   { word: 'Essa', start: 0, end: 0.3 },
@@ -110,5 +110,39 @@ describe('ASS builder (multi-font captions)', () => {
   it('single-line layout stays the default', () => {
     const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
     expect(ass).not.toContain('\\N');
+  });
+
+  it('karaoke mode highlights each word at its snapped start time', () => {
+    const ass = buildAss(words, {
+      baseFont: 'Montserrat',
+      size: 64,
+      primaryColor: '#FFFFFF',
+      layout: 'stacked',
+      karaoke: true,
+    });
+    // \k centiseconds from previous word start: Essa 0, eh +30, a +20, sua +10
+    expect(ass).toContain('{\\k0}Essa {\\k30}eh {\\k20}a {\\k10}sua');
+    // unspoken words sit in the dim secondary colour
+    expect(ass).toContain('&H909090');
+    // the keyword event starts when its word is spoken, not at cue start
+    expect(ass).toContain('Dialogue: 0,0:00:00.90,0:00:01.40,Base,,0,0,380,,{\\fscx75');
+  });
+
+  it('karaoke off keeps the plain body and primary-as-secondary style', () => {
+    const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
+    expect(ass).not.toContain('\\k0');
+    expect(ass).toContain('Style: Base,Montserrat,64,&HFFFFFF,&HFFFFFF');
+  });
+
+  it('REFERENCE_CAPTION_STYLE carries the owner-mandated defaults', () => {
+    expect(REFERENCE_CAPTION_STYLE).toMatchObject({
+      layout: 'stacked',
+      karaoke: true,
+      grouping: 'phrased',
+    });
+    expect(REFERENCE_CAPTION_STYLE.size).toBeGreaterThanOrEqual(64);
+    // 45-52% height on a 1280 frame: caption block centre lands mid-screen
+    expect(REFERENCE_CAPTION_STYLE.marginV).toBeGreaterThanOrEqual(450);
+    expect(REFERENCE_CAPTION_STYLE.marginV).toBeLessThanOrEqual(560);
   });
 });

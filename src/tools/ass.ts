@@ -30,6 +30,25 @@ export type AssOptions = {
   layout?: 'single' | 'stacked'; // default 'single'
   keywordScale?: number; // stacked mode keyword size multiplier; default 2.4
   grouping?: 'fixed' | 'phrased'; // cue grouping; default 'phrased' (2026-12-04 owner feedback)
+  // Word-level highlight following the speech (owner requirement 2026-12-04):
+  // every word starts in SecondaryColour and flips to PrimaryColour at its
+  // (snapped) start time via \k tags. RTL-safe: \k splits the line into
+  // single-word runs, and libass lays single-word runs out in correct RTL
+  // order (the run-split bug only affects multi-word runs).
+  karaoke?: boolean; // default false
+  secondaryColor?: string; // unspoken word colour in karaoke; default '#909090'
+};
+
+// The reference style as engine defaults (owner, 2026-12-04): stacked
+// keyword-hierarchy layout, word-level karaoke highlight, big text centred
+// in the viewer's focus (~45-52% of a 1280-high frame), phrase grouping.
+export const REFERENCE_CAPTION_STYLE: Partial<AssOptions> = {
+  layout: 'stacked',
+  keywordScale: 2.2,
+  size: 68,
+  marginV: 500,
+  karaoke: true,
+  grouping: 'phrased',
 };
 
 // ASS colours are &HBBGGRR (blue-green-red, hex).
@@ -142,13 +161,29 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
   const events: string[] = [];
   if (plain.length) {
     const bodyMv = marginV + kws.length * kwLineH;
-    const body = plain.map((w) => assEscape(w.word)).join(' ');
+    let body: string;
+    if (opts.karaoke) {
+      // \k values are centiseconds from the previous word's highlight to
+      // this one, so the highlight follows the speech word by word.
+      let prevStart = plain[0].start;
+      body = plain
+        .map((w) => {
+          const k = Math.max(0, Math.round((w.start - prevStart) * 100));
+          prevStart = w.start;
+          return `{\\k${k}}${assEscape(w.word)}`;
+        })
+        .join(' ');
+    } else {
+      body = plain.map((w) => assEscape(w.word)).join(' ');
+    }
     events.push(`Dialogue: 0,${start},${end},Base,,0,0,${bodyMv},,${entranceTag}${body}`);
   }
   kws.forEach((w, i) => {
+    // the keyword pops when its word is spoken, then holds to the cue end
+    const kwStart = assTime(w.start);
     const mv = marginV + (kws.length - 1 - i) * kwLineH;
     const text = kwEntrance + styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size);
-    events.push(`Dialogue: 0,${start},${end},Base,,0,0,${mv},,${text}`);
+    events.push(`Dialogue: 0,${kwStart},${end},Base,,0,0,${mv},,${text}`);
   });
   return events;
 }
@@ -173,7 +208,7 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Base,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,40,40,${marginV},1`,
+    `Style: Base,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.karaoke ? opts.secondaryColor ?? '#909090' : opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,40,40,${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
