@@ -31,10 +31,21 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).toContain('MarginL, MarginR, MarginV');
   });
 
-  it('applies the measured entrance animation to every cue', () => {
-    const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
+  it('applies the measured entrance animation when explicitly opted in', () => {
+    const ass = buildAss(words, {
+      baseFont: 'Montserrat',
+      size: 64,
+      primaryColor: '#FFFFFF',
+      entrance: { fromScale: 93, settleMs: 220, accel: 0.7 },
+    });
     // measured from the reference: instant appear, 93% -> 100% scale over 220ms
     expect(ass).toContain('{\\fscx93\\fscy93\\t(0,220,0.7,\\fscx100\\fscy100)}Essa');
+  });
+
+  it('emits no scale/pop animation by default (owner 2026-12-04: no pumping)', () => {
+    const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
+    expect(ass).not.toContain('\\fscx');
+    expect(ass).not.toContain('\\t(');
   });
 
   it('strips ASS control characters from word text', () => {
@@ -79,6 +90,7 @@ describe('ASS builder (multi-font captions)', () => {
       primaryColor: '#FFFFFF',
       layout: 'stacked',
       keywordScale: 2.5,
+      entrance: { fromScale: 93, settleMs: 220, accel: 0.7 },
     });
     // two events: body above (MarginV 380 + 216 for the 160pt keyword line),
     // keyword below with its own 75% -> 100% pop at 64 * 2.5 = 160pt
@@ -101,7 +113,7 @@ describe('ASS builder (multi-font captions)', () => {
       { word: 'الخلوات', start: 1.4, end: 2 },
     ];
     const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF', layout: 'stacked' });
-    expect(ass).toContain('}لما فعلت الخلوات'); // one tag-free body line, logical order
+    expect(ass).toContain(',,لما فعلت الخلوات'); // one tag-free body line, logical order
     expect(ass).toContain('{\\fs125\\fnNoto Naskh Arabic\\1c&H303BFF}ذنوب{\\fs52\\fnNoto Kufi Arabic\\1c&HFFFFFF}');
     expect(ass).not.toContain('فعلت لما');
     expect(ass).not.toContain('\\N'); // separate events, no in-event line breaks
@@ -162,11 +174,15 @@ describe('ASS builder (multi-font captions)', () => {
   });
 
   it('REFERENCE_CAPTION_STYLE carries the owner-mandated defaults', () => {
+    // owner 2026-12-04 1:49 AM: words appear one by one (no dim base, no
+    // scale pops); keywords appear plain, then the red label wipes over
+    // them right-to-left at body size. Stacked/clip stay non-default.
     expect(REFERENCE_CAPTION_STYLE).toMatchObject({
-      layout: 'stacked',
-      highlight: 'clip',
+      highlight: 'appear',
       grouping: 'phrased',
     });
+    expect(REFERENCE_CAPTION_STYLE.layout).toBeUndefined();
+    expect(REFERENCE_CAPTION_STYLE.keywordScale).toBeUndefined();
     expect(REFERENCE_CAPTION_STYLE.size).toBeGreaterThanOrEqual(64);
     // owner correction 2026-12-04 1:26 AM: below the middle, about 25% of
     // frame height up from the bottom (centre ~75% down from top)
@@ -192,5 +208,66 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).toContain('Style: Keyword,Tinta Arabic,68,&HBEDEF6,&HBEDEF6,&H2F41C4,&H80000000,-1,0,0,0,100,100,0,0,3,18,0,2,40,40,320,1');
     // the keyword event uses the Keyword style and pops at its word start
     expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Keyword,,0,0,320,,{\\fscx75');
+  });
+
+  it('appear mode: one event per word at its own start, stable RTL positions, no dim base', () => {
+    const rtl = [
+      { word: 'لما', start: 0, end: 0.5, widthPx: 100 },
+      { word: 'فعلت', start: 0.5, end: 1, widthPx: 140 },
+      { word: 'الخلوات', start: 1.4, end: 2, widthPx: 180 },
+    ];
+    const ass = buildAss(rtl, {
+      baseFont: 'thmanyah serif display',
+      size: 68,
+      primaryColor: '#F6DEBE',
+      highlight: 'appear',
+      spacePx: 30,
+      marginV: 320,
+    });
+    // no dim base line, no clip reveal, no scale animation
+    expect(ass).not.toContain('&H909090}');
+    expect(ass).not.toContain('\\clip(');
+    expect(ass).not.toContain('\\fscx');
+    // one event per word, each starting when its word is spoken
+    expect(ass).toContain('Dialogue: 0,0:00:00.00,0:00:02.00,Base,,0,0,0,,{\\an2\\pos(550,960)}لما');
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\an2\\pos(400,960)}فعلت');
+    expect(ass).toContain('Dialogue: 0,0:00:01.40,0:00:02.00,Base,,0,0,0,,{\\an2\\pos(210,960)}الخلوات');
+  });
+
+  it('appear mode keyword: plain word first, red label wipes in right-to-left at body size', () => {
+    const rtl = [
+      { word: 'ذنوب', start: 0.5, end: 1.4, style: { color: '#F6DEBE' }, widthPx: 200 },
+      { word: 'الخلوات', start: 1.4, end: 2, widthPx: 180 },
+    ];
+    const ass = buildAss(rtl, {
+      baseFont: 'thmanyah serif display',
+      size: 68,
+      primaryColor: '#F6DEBE',
+      highlight: 'appear',
+      spacePx: 30,
+      marginV: 320,
+      keywordLabel: { color: '#C4412F' },
+    });
+    // the word itself appears normally at its spoken start and stays
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\an2\\pos(465,960)}ذنوب');
+    // the label arrives 250ms later, sweeping right-to-left: clip grows from
+    // a zero-width sliver at the word's right edge (600-15=585..600) to the
+    // full word span (385..600)
+    expect(ass).toContain(
+      'Dialogue: 1,0:00:00.75,0:00:02.00,Keyword,,0,0,0,,{\\an2\\pos(465,960)\\clip(579,0,580,1280)\\t(0,250,\\clip(350,0,580,1280))}ذنوب'
+    );
+    // Keyword style stays at body size (no keywordScale inflation)
+    expect(ass).toContain('Style: Keyword,thmanyah serif display,68,');
+  });
+
+  it('appear mode without widths falls back to a plain line', () => {
+    const ass = buildAss(words, {
+      baseFont: 'Montserrat',
+      size: 64,
+      primaryColor: '#FFFFFF',
+      highlight: 'appear',
+    });
+    expect(ass).toContain('Dialogue: 0,0:00:00.00,0:00:01.40,Base,,0,0,380,,Essa eh a sua');
+    expect(ass).not.toContain('\\pos(');
   });
 });

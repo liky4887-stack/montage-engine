@@ -38,7 +38,15 @@ export type AssOptions = {
   // 'clip' is the RTL-safe implementation; it needs per-word pixel widths
   // measured with the real caption font (driver supplies AssWord.widthPx and
   // spacePx) and falls back to a plain bright line without them.
-  highlight?: 'clip'; // default: no word highlight
+  // 'appear' (owner 2026-12-04 1:49 AM): no dim base line - each word pops
+  // into existence at its spoken start, at its final position in the
+  // centred line (per-word \pos events; needs widthPx + spacePx like
+  // 'clip'). A styled keyword appears as a normal word first, then the red
+  // label sweeps over it right-to-left (animated \clip wipe) at the SAME
+  // size as the body words.
+  highlight?: 'clip' | 'appear'; // default: no word highlight
+  keywordHighlightDelayMs?: number; // appear mode: normal word -> red label delay; default 250
+  keywordWipeMs?: number; // appear mode: label right-to-left sweep duration; default 250
   secondaryColor?: string; // unspoken word colour; default '#909090'
   spacePx?: number; // inter-word space width in PlayRes pixels, same font+size
   // Red label behind each keyword (owner style images 2026-12-04: emphasized
@@ -48,17 +56,21 @@ export type AssOptions = {
   keywordLabel?: { color: string; padX?: number }; // e.g. { color: '#C4412F' }
 };
 
-export type AssWord = StyledWord & { widthPx?: number };
+// depthPx: ink depth below the baseline, measured with the caption font.
+// Supplied per word so 'appear' mode can hold every baseline on one line
+// (an2 anchors the ink box bottom, which varies with descenders).
+export type AssWord = StyledWord & { widthPx?: number; depthPx?: number };
 
-// The reference style as engine defaults (owner, 2026-12-04): stacked
-// keyword-hierarchy layout, word-level karaoke highlight, big text centred
-// in the viewer's focus (~45-52% of a 1280-high frame), phrase grouping.
+// The reference style as engine defaults (owner, 2026-12-04): cream text
+// ~25% up from the bottom, phrase grouping, and - per the owner's 1:49-1:50
+// AM corrections - words appearing one by one as spoken (no dim base line),
+// no scale/pop animation anywhere, and keywords shown first as normal words,
+// then covered by the red label in a right-to-left sweep at body size. The
+// older stacked/clip modes stay available but are no longer the default.
 export const REFERENCE_CAPTION_STYLE: Partial<AssOptions> = {
-  layout: 'stacked',
-  keywordScale: 2.2,
   size: 68,
   marginV: 320,
-  highlight: 'clip',
+  highlight: 'appear',
   grouping: 'phrased',
 };
 
@@ -224,6 +236,55 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
   return events;
 }
 
+
+// 'appear' highlight: one Dialogue per word, positioned absolutely so words
+// pop in place (RTL: word 0 rightmost, the line grows leftward). No dim
+// base, no scale tags. A keyword word gets a second event on the Keyword
+// style (BorderStyle-3 red label, body size) whose animated \clip sweeps
+// the label in right-to-left over the still-visible base word.
+function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number): string[] {
+  const playResX = opts.playResX ?? 720;
+  const playResY = opts.playResY ?? 1280;
+  const end = assTime(cue[cue.length - 1].end);
+  const widthsReady =
+    opts.spacePx !== undefined && cue.every((w) => (w as AssWord).widthPx !== undefined);
+  if (!widthsReady) {
+    const text = cue.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
+    return [`Dialogue: 0,${assTime(cue[0].start)},${end},Base,,0,0,${marginV},,${text}`];
+  }
+  const space = opts.spacePx ?? 0;
+  const delay = (opts.keywordHighlightDelayMs ?? 250) / 1000;
+  const wipeMs = opts.keywordWipeMs ?? 250;
+  const baseY = playResY - marginV;
+  const total =
+    cue.reduce((s, w) => s + ((w as AssWord).widthPx ?? 0), 0) + space * (cue.length - 1);
+  const rightEdge = playResX / 2 + total / 2;
+  const events: string[] = [];
+  let cursor = rightEdge;
+  for (const w of cue) {
+    const width = (w as AssWord).widthPx ?? 0;
+    const left = cursor - width;
+    const cx = Math.round((cursor + left) / 2);
+    const y = Math.round(baseY + ((w as AssWord).depthPx ?? 0));
+    const isKeyword = opts.keywordLabel && w.style && (w.style.font || w.style.color || w.style.italic);
+    const wordText = isKeyword
+      ? assEscape(w.word)
+      : styledWordText(w, opts.baseFont, opts.primaryColor);
+    events.push(
+      `Dialogue: 0,${assTime(w.start)},${end},Base,,0,0,0,,{\\an2\\pos(${cx},${y})}${wordText}`
+    );
+    if (isKeyword) {
+      const r = Math.min(playResX, Math.round(cursor + space / 2));
+      const l = Math.max(0, Math.round(left - space / 2));
+      events.push(
+        `Dialogue: 1,${assTime(w.start + delay)},${end},Keyword,,0,0,0,,{\\an2\\pos(${cx},${y})\\clip(${r - 1},0,${r},${playResY})\\t(0,${wipeMs},\\clip(${l},0,${r},${playResY}))}${assEscape(w.word)}`
+      );
+    }
+    cursor = left - space;
+  }
+  return events;
+}
+
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
@@ -260,8 +321,9 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
 
+  // entrance animation is opt-in (owner 2026-12-04 1:49 AM: no pumping).
   const entrance = opts.entrance ?? {};
-  const fromScale = entrance.fromScale ?? 93;
+  const fromScale = entrance.fromScale ?? 100;
   const settleMs = entrance.settleMs ?? 220;
   const accel = entrance.accel ?? 0.7;
   const entranceTag =
@@ -272,6 +334,7 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const stacked = (opts.layout ?? 'single') === 'stacked';
   const lines = cues.flatMap((cue) => {
     const cueWords = cue as StyledWord[];
+    if (opts.highlight === 'appear') return appearEvents(cueWords, opts, marginV);
     if (stacked) return stackedEvents(cueWords, opts, marginV, entranceTag);
     const start = assTime(cue[0].start);
     const end = assTime(cue[cue.length - 1].end);
