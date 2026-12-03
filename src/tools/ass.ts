@@ -3,7 +3,7 @@
 // to this one (caption.py --ass burns the file's own styles as-is).
 
 import type { EditPlan } from '../schemas.js';
-import { groupWordsIntoCues, type TimedWord } from './srt.js';
+import { groupWordsIntoCues, groupWordsIntoCuesPhrased, type TimedWord } from './srt.js';
 
 type StyledWord = EditPlan['captions']['words'][number];
 
@@ -23,6 +23,13 @@ export type AssOptions = {
     settleMs?: number; // default 220
     accel?: number; // ASS \t accel, <1 = fast-start ease-out; default 0.7
   };
+  // Caption layout. 'single' keeps every cue on one line. 'stacked' matches
+  // the reference video's look: body words on their own line(s) and each
+  // styled keyword on its own line at keywordScale x body size (measured:
+  // the red serif keyword is 2-3x the body size and dominates the block).
+  layout?: 'single' | 'stacked'; // default 'single'
+  keywordScale?: number; // stacked mode keyword size multiplier; default 2.4
+  grouping?: 'fixed' | 'phrased'; // cue grouping; default 'phrased' (2026-12-04 owner feedback)
 };
 
 // ASS colours are &HBBGGRR (blue-green-red, hex).
@@ -48,11 +55,19 @@ function assEscape(text: string): string {
   return text.replace(/[{}\\]/g, '');
 }
 
-function styledWordText(w: StyledWord, baseFont: string, primary: string): string {
+function styledWordText(
+  w: StyledWord,
+  baseFont: string,
+  primary: string,
+  sizeOn?: number, // \fs override while the keyword is shown (stacked layout)
+  sizeOff?: number // \fs to restore after it
+): string {
   const text = assEscape(w.word);
   if (!w.style) return text;
   const on: string[] = [];
   const off: string[] = [];
+  if (sizeOn !== undefined) on.push(`\\fs${sizeOn}`);
+  if (sizeOff !== undefined) off.push(`\\fs${sizeOff}`);
   if (w.style.font) {
     on.push(`\\fn${assEscape(w.style.font)}`);
     off.push(`\\fn${assEscape(baseFont)}`);
@@ -105,12 +120,43 @@ function rtlCueText(cue: StyledWord[], baseFont: string, primary: string): strin
   return tokens.join(' ');
 }
 
+// Stacked layout: each cue becomes body line(s) plus one line per styled
+// keyword at keywordScale x size. Two bidi wins for RTL text: body lines
+// carry no override tags, so libass shapes them correctly with no
+// pre-reversal, and each keyword line is a single word, which cannot
+// misorder. Line stacking is vertical, so lines stay in logical order.
+function stackedCueText(cue: StyledWord[], opts: AssOptions): string {
+  const kwSize = Math.round(opts.size * (opts.keywordScale ?? 2.4));
+  const lines: string[] = [];
+  let plain: string[] = [];
+  const flush = () => {
+    if (plain.length) {
+      lines.push(plain.join(' '));
+      plain = [];
+    }
+  };
+  for (const w of cue) {
+    if (w.style && (w.style.font || w.style.color || w.style.italic)) {
+      flush();
+      lines.push(styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size));
+    } else {
+      plain.push(assEscape(w.word));
+    }
+  }
+  flush();
+  return lines.join('\\N');
+}
+
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
   const marginV = opts.marginV ?? 380;
   const outline = opts.outlineColor ?? '#000000';
-  const cues = groupWordsIntoCues(words as TimedWord[] as StyledWord[]);
+  const grouping = opts.grouping ?? 'phrased';
+  const cues =
+    grouping === 'phrased'
+      ? groupWordsIntoCuesPhrased(words as TimedWord[] as StyledWord[])
+      : groupWordsIntoCues(words as TimedWord[] as StyledWord[]);
 
   const header = [
     '[Script Info]',
@@ -142,9 +188,11 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     const cueWords = cue as StyledWord[];
     const hasStyled = cueWords.some((w) => w.style && (w.style.font || w.style.color || w.style.italic));
     const body =
-      hasStyled && cueWords.some((w) => RTL_RE.test(w.word))
-        ? rtlCueText(cueWords, opts.baseFont, opts.primaryColor)
-        : cueWords.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
+      (opts.layout ?? 'single') === 'stacked'
+        ? stackedCueText(cueWords, opts)
+        : hasStyled && cueWords.some((w) => RTL_RE.test(w.word))
+          ? rtlCueText(cueWords, opts.baseFont, opts.primaryColor)
+          : cueWords.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
     const text = entranceTag + body;
     return `Dialogue: 0,${start},${end},Base,,0,0,0,,${text}`;
   });

@@ -71,4 +71,43 @@ describe('ASS builder (multi-font captions)', () => {
     const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF' });
     expect(ass).toContain('لو اتقيت الله');
   });
+
+  it('stacked layout puts each keyword on its own line at keywordScale size', () => {
+    const ass = buildAss(words, {
+      baseFont: 'Montserrat',
+      size: 64,
+      primaryColor: '#FFFFFF',
+      layout: 'stacked',
+      keywordScale: 2.5,
+    });
+    // body line, then the keyword line at 64 * 2.5 = 160pt, joined by \N
+    expect(ass).toContain('Essa eh a sua\\N{\\fs160\\fnPlayfair Display\\i1\\1c&H0000FF}desculpa{\\fs64\\fnMontserrat\\i0\\1c&HFFFFFF}');
+  });
+
+  it('stacked layout defaults keywordScale to 2.4', () => {
+    const ass = buildAss(words, { baseFont: 'Montserrat', size: 50, primaryColor: '#FFFFFF', layout: 'stacked' });
+    expect(ass).toContain('\\fs120'); // 50 * 2.4
+  });
+
+  it('stacked RTL cues keep body lines in logical order (no pre-reversal needed)', () => {
+    // body lines carry no override tags in stacked mode, so libass shapes
+    // them correctly; only single-line mode needs the pre-reversal hack.
+    const rtl = [
+      { word: 'لما', start: 0, end: 0.5 },
+      { word: 'فعلت', start: 0.5, end: 1 },
+      { word: 'ذنوب', start: 1, end: 1.4, style: { font: 'Noto Naskh Arabic', color: '#FF3B30' } },
+      { word: 'الخلوات', start: 1.4, end: 2 },
+    ];
+    const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF', layout: 'stacked' });
+    // body before the keyword, keyword line at 52*2.4=125pt, body after
+    expect(ass).toContain(
+      'لما فعلت\\N{\\fs125\\fnNoto Naskh Arabic\\1c&H303BFF}ذنوب{\\fs52\\fnNoto Kufi Arabic\\1c&HFFFFFF}\\Nالخلوات'
+    );
+    expect(ass).not.toContain('فعلت لما');
+  });
+
+  it('single-line layout stays the default', () => {
+    const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
+    expect(ass).not.toContain('\\N');
+  });
 });

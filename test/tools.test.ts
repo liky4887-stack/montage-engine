@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { TOOLS, TOOL_SCRIPTS_DIR, ToolName, toolCommand, vendoredToolsPresent } from '../src/tools/registry.js';
-import { groupWordsIntoCues, wordsToSrt } from '../src/tools/srt.js';
+import { groupWordsIntoCues, groupWordsIntoCuesPhrased, wordsToSrt } from '../src/tools/srt.js';
 import { editPlanToCommands } from '../src/tools/editPlanToCommands.js';
 import { editPlanSchema } from '../src/schemas.js';
 import path from 'node:path';
@@ -31,6 +31,66 @@ describe('wordsToSrt', () => {
     ];
     const srt = wordsToSrt(words);
     expect(srt).toContain('1\n00:00:00,000 --> 00:00:01,200\nhello there world');
+  });
+
+  it('phrased grouping breaks at pauses and punctuation, not mid-phrase', () => {
+    // "lan tudhnib fi" / "al-khalawat" must stay one cue: only 0.1s gaps.
+    const words = [
+      { word: 'lan', start: 0, end: 0.3 },
+      { word: 'tudhnib', start: 0.3, end: 0.8 },
+      { word: 'fi', start: 0.8, end: 1.0 },
+      { word: 'al-khalawat', start: 1.0, end: 1.6 },
+      // 0.8s pause -> new cue even though the cap is not reached
+      { word: 'lakinnaha', start: 2.4, end: 3.0 },
+      // sentence punctuation -> new cue
+      { word: 'takunu.', start: 3.0, end: 3.5 },
+      { word: 'thumma', start: 3.5, end: 3.9 },
+    ];
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues.map((c) => c.map((w) => w.word).join(' '))).toEqual([
+      'lan tudhnib fi al-khalawat',
+      'lakinnaha takunu.',
+      'thumma',
+    ]);
+  });
+
+  it('phrased grouping merges lone single-word cues into a fitting neighbour', () => {
+    // duration cap forces a hard break that leaves "wallah" alone; the merge
+    // pass reattaches it because the combined cue fits the slack allowance.
+    const words = [
+      { word: 'khudh', start: 0, end: 0.4 },
+      { word: 'minni', start: 0.4, end: 0.8 },
+      { word: 'lilkhayr', start: 0.8, end: 1.2 },
+      { word: 'wallah', start: 1.2, end: 1.6 },
+      { word: 'wallah', start: 1.6, end: 3.0 }, // stretched: hard break, then merge back
+    ];
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues.length).toBe(1);
+    expect(cues[0].length).toBe(5);
+  });
+
+  it('phrased grouping leaves an unmergeable lone word alone', () => {
+    // previous cue is already at the word cap: no merge possible.
+    const words = Array.from({ length: 5 }, (_, i) => ({
+      word: `w${i}`,
+      start: i * 0.3,
+      end: i * 0.3 + 0.3,
+    }));
+    words.push({ word: 'qabl', start: 1.5, end: 3.4 }); // lone after cap break; 3.4-0 > slack
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues.length).toBe(2);
+    expect(cues[1].map((w) => w.word)).toEqual(['qabl']);
+  });
+
+  it('phrased grouping keeps the hard word cap', () => {
+    const words = Array.from({ length: 7 }, (_, i) => ({
+      word: `w${i}`,
+      start: i * 0.3,
+      end: i * 0.3 + 0.3,
+    }));
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues[0].length).toBe(5);
+    expect(cues[1].length).toBe(2);
   });
 
   it('splits cues at the word cap', () => {

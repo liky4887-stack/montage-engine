@@ -130,6 +130,9 @@ export function editPlanToCommands(plan: EditPlan, opts: PlanInputs): PlanComman
         playResX: opts.captionStyle?.playResX,
         playResY: opts.captionStyle?.playResY,
         entrance: opts.captionStyle?.entrance,
+        layout: opts.captionStyle?.layout,
+        keywordScale: opts.captionStyle?.keywordScale,
+        grouping: opts.captionStyle?.grouping,
       };
       ass = { assPath, content: buildAss(plan.captions.words, style) };
       commands.push(toolCommand('caption', [current, '-o', target, '--ass', assPath]));
