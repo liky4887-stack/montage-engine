@@ -72,7 +72,7 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).toContain('لو اتقيت الله');
   });
 
-  it('stacked layout puts each keyword on its own line at keywordScale size', () => {
+  it('stacked layout puts each keyword in its own event at keywordScale size with a pop entrance', () => {
     const ass = buildAss(words, {
       baseFont: 'Montserrat',
       size: 64,
@@ -80,8 +80,10 @@ describe('ASS builder (multi-font captions)', () => {
       layout: 'stacked',
       keywordScale: 2.5,
     });
-    // body line, then the keyword line at 64 * 2.5 = 160pt, joined by \N
-    expect(ass).toContain('Essa eh a sua\\N{\\fs160\\fnPlayfair Display\\i1\\1c&H0000FF}desculpa{\\fs64\\fnMontserrat\\i0\\1c&HFFFFFF}');
+    // two events: body above (MarginV 380 + 216 for the 160pt keyword line),
+    // keyword below with its own 75% -> 100% pop at 64 * 2.5 = 160pt
+    expect(ass).toContain(',596,,{\\fscx93\\fscy93\\t(0,220,0.7,\\fscx100\\fscy100)}Essa eh a sua');
+    expect(ass).toContain(',380,,{\\fscx75\\fscy75\\t(0,260,0.6,\\fscx100\\fscy100)}{\\fs160\\fnPlayfair Display\\i1\\1c&H0000FF}desculpa{\\fs64\\fnMontserrat\\i0\\1c&HFFFFFF}');
   });
 
   it('stacked layout defaults keywordScale to 2.4', () => {
@@ -89,9 +91,9 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).toContain('\\fs120'); // 50 * 2.4
   });
 
-  it('stacked RTL cues keep body lines in logical order (no pre-reversal needed)', () => {
-    // body lines carry no override tags in stacked mode, so libass shapes
-    // them correctly; only single-line mode needs the pre-reversal hack.
+  it('stacked RTL cues keep the body event tag-free in logical order', () => {
+    // the body event carries no override tags in stacked mode, so libass
+    // shapes it correctly; only single-line mode needs the pre-reversal hack
     const rtl = [
       { word: 'لما', start: 0, end: 0.5 },
       { word: 'فعلت', start: 0.5, end: 1 },
@@ -99,11 +101,10 @@ describe('ASS builder (multi-font captions)', () => {
       { word: 'الخلوات', start: 1.4, end: 2 },
     ];
     const ass = buildAss(rtl, { baseFont: 'Noto Kufi Arabic', size: 52, primaryColor: '#FFFFFF', layout: 'stacked' });
-    // body before the keyword, keyword line at 52*2.4=125pt, body after
-    expect(ass).toContain(
-      'لما فعلت\\N{\\fs125\\fnNoto Naskh Arabic\\1c&H303BFF}ذنوب{\\fs52\\fnNoto Kufi Arabic\\1c&HFFFFFF}\\Nالخلوات'
-    );
+    expect(ass).toContain('}لما فعلت الخلوات'); // one tag-free body line, logical order
+    expect(ass).toContain('{\\fs125\\fnNoto Naskh Arabic\\1c&H303BFF}ذنوب{\\fs52\\fnNoto Kufi Arabic\\1c&HFFFFFF}');
     expect(ass).not.toContain('فعلت لما');
+    expect(ass).not.toContain('\\N'); // separate events, no in-event line breaks
   });
 
   it('single-line layout stays the default', () => {

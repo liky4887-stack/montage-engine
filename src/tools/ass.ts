@@ -120,31 +120,37 @@ function rtlCueText(cue: StyledWord[], baseFont: string, primary: string): strin
   return tokens.join(' ');
 }
 
-// Stacked layout: each cue becomes body line(s) plus one line per styled
-// keyword at keywordScale x size. Two bidi wins for RTL text: body lines
-// carry no override tags, so libass shapes them correctly with no
-// pre-reversal, and each keyword line is a single word, which cannot
-// misorder. Line stacking is vertical, so lines stay in logical order.
-function stackedCueText(cue: StyledWord[], opts: AssOptions): string {
+// Stacked layout events: one Dialogue for the body line(s) plus one Dialogue
+// per styled keyword, stacked vertically via each event's MarginV field. The
+// keyword gets its own pop entrance (75% -> 100% over 260ms, owner asked for
+// more caption animation 2026-12-04) while the body keeps the measured
+// 93% -> 100% / 220ms settle. Two bidi wins for RTL text: body lines carry no
+// override tags, so libass shapes them correctly with no pre-reversal, and
+// each keyword event is a single word, which cannot misorder.
+const KEYWORD_POP = { fromScale: 75, settleMs: 260, accel: 0.6 };
+
+function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, entranceTag: string): string[] {
+  const start = assTime(cue[0].start);
+  const end = assTime(cue[cue.length - 1].end);
   const kwSize = Math.round(opts.size * (opts.keywordScale ?? 2.4));
-  const lines: string[] = [];
-  let plain: string[] = [];
-  const flush = () => {
-    if (plain.length) {
-      lines.push(plain.join(' '));
-      plain = [];
-    }
-  };
-  for (const w of cue) {
-    if (w.style && (w.style.font || w.style.color || w.style.italic)) {
-      flush();
-      lines.push(styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size));
-    } else {
-      plain.push(assEscape(w.word));
-    }
+  const kwLineH = Math.round(kwSize * 1.35);
+  const kwEntrance = `{\\fscx${KEYWORD_POP.fromScale}\\fscy${KEYWORD_POP.fromScale}\\t(0,${KEYWORD_POP.settleMs},${KEYWORD_POP.accel},\\fscx100\\fscy100)}`;
+
+  const plain = cue.filter((w) => !(w.style && (w.style.font || w.style.color || w.style.italic)));
+  const kws = cue.filter((w) => w.style && (w.style.font || w.style.color || w.style.italic));
+
+  const events: string[] = [];
+  if (plain.length) {
+    const bodyMv = marginV + kws.length * kwLineH;
+    const body = plain.map((w) => assEscape(w.word)).join(' ');
+    events.push(`Dialogue: 0,${start},${end},Base,,0,0,${bodyMv},,${entranceTag}${body}`);
   }
-  flush();
-  return lines.join('\\N');
+  kws.forEach((w, i) => {
+    const mv = marginV + (kws.length - 1 - i) * kwLineH;
+    const text = kwEntrance + styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size);
+    events.push(`Dialogue: 0,${start},${end},Base,,0,0,${mv},,${text}`);
+  });
+  return events;
 }
 
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
@@ -182,19 +188,19 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
       ? ''
       : `{\\fscx${fromScale}\\fscy${fromScale}\\t(0,${settleMs},${accel},\\fscx100\\fscy100)}`;
 
-  const lines = cues.map((cue) => {
+  const stacked = (opts.layout ?? 'single') === 'stacked';
+  const lines = cues.flatMap((cue) => {
+    const cueWords = cue as StyledWord[];
+    if (stacked) return stackedEvents(cueWords, opts, marginV, entranceTag);
     const start = assTime(cue[0].start);
     const end = assTime(cue[cue.length - 1].end);
-    const cueWords = cue as StyledWord[];
     const hasStyled = cueWords.some((w) => w.style && (w.style.font || w.style.color || w.style.italic));
     const body =
-      (opts.layout ?? 'single') === 'stacked'
-        ? stackedCueText(cueWords, opts)
-        : hasStyled && cueWords.some((w) => RTL_RE.test(w.word))
-          ? rtlCueText(cueWords, opts.baseFont, opts.primaryColor)
-          : cueWords.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
+      hasStyled && cueWords.some((w) => RTL_RE.test(w.word))
+        ? rtlCueText(cueWords, opts.baseFont, opts.primaryColor)
+        : cueWords.map((w) => styledWordText(w, opts.baseFont, opts.primaryColor)).join(' ');
     const text = entranceTag + body;
-    return `Dialogue: 0,${start},${end},Base,,0,0,0,,${text}`;
+    return [`Dialogue: 0,${start},${end},Base,,0,0,0,,${text}`];
   });
 
   return [...header, ...lines, ''].join('\r\n');
