@@ -188,13 +188,9 @@ describe('ASS builder (multi-font captions)', () => {
       keywordLabel: { color: '#C4412F' },
       marginV: 320,
     });
-    // red fill (#C4412F -> &H2F41C4) on a \p1 drawing, starting with the keyword
-    expect(ass).toContain('\\p1\\bord0\\shad0\\1c&H2F41C4');
-    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\p1');
-    // label event comes before the keyword text event (rendered under it)
-    const labelIdx = ass.indexOf('\\p1\\bord0');
-    const kwIdx = ass.indexOf('}ذنوب{');
-    expect(labelIdx).toBeGreaterThan(-1);
-    expect(kwIdx).toBeGreaterThan(labelIdx);
+    // Keyword style carries BorderStyle 3 with the red label as OutlineColour
+    expect(ass).toContain('Style: Keyword,Tinta Arabic,68,&HBEDEF6,&HBEDEF6,&H2F41C4,&H80000000,-1,0,0,0,100,100,0,0,3,18,0,2,40,40,320,1');
+    // the keyword event uses the Keyword style and pops at its word start
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Keyword,,0,0,320,,{\\fscx75');
   });
 });

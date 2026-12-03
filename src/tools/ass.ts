@@ -217,37 +217,9 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
     // the keyword pops when its word is spoken, then holds to the cue end
     const kwStart = assTime(w.start);
     const mv = marginV + (kws.length - 1 - i) * kwLineH;
-    const kwW = (w as AssWord).widthPx;
-    if (opts.keywordLabel && kwW !== undefined) {
-      // vector label under the keyword: a cut-corner rectangle (the corner
-      // cuts fake the rough brush edge), same pop timing as the keyword.
-      // Text bottom sits at playResY - mv; the box extends ~0.15x below the
-      // descender and ~1.2x above it.
-      const padX = opts.keywordLabel.padX ?? 36;
-      const W = Math.round(kwW + padX * 2);
-      const H = Math.round(kwSize * 1.35);
-      const yb = playResY - mv + Math.round(kwSize * 0.15);
-      const cy = yb - H / 2;
-      const cx = playResX / 2;
-      const c = Math.round(H * 0.12); // corner cut
-      const hw = Math.round(W / 2);
-      const hh = Math.round(H / 2);
-      // Absolute script coordinates: libass treats drawing commands as
-      // absolute (a \pos on the event does not translate the path, measured
-      // 2026-12-04: the label landed clipped at the left edge). No entrance
-      // transform on the label - a scale would pivot at the frame origin.
-      const x0 = cx - hw; const x1 = cx + hw;
-      const y0 = cy - hh; const y1 = cy + hh;
-      const path =
-        `m ${x0 + c} ${y0} l ${x1 - c} ${y0} l ${x1} ${y0 + c} ` +
-        `l ${x1} ${y1 - c} l ${x1 - c} ${y1} l ${x0 + c} ${y1} ` +
-        `l ${x0} ${y1 - c} l ${x0} ${y0 + c} l ${x0 + c} ${y0}`;
-      events.push(
-        `Dialogue: 0,${kwStart},${end},Base,,0,0,0,,{\\p1\\bord0\\shad0\\1c${hexToAss(opts.keywordLabel.color)}}${path}`
-      );
-    }
     const text = kwEntrance + styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size);
-    events.push(`Dialogue: 0,${kwStart},${end},Base,,0,0,${mv},,${text}`);
+    const kwStyle = opts.keywordLabel ? 'Keyword' : 'Base';
+    events.push(`Dialogue: 0,${kwStart},${end},${kwStyle},,0,0,${mv},,${text}`);
   });
   return events;
 }
@@ -273,6 +245,16 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Base,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.highlight ? opts.secondaryColor ?? '#909090' : opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,40,40,${marginV},1`,
+    // Keyword style: BorderStyle 3 draws an opaque box behind the text in
+    // OutlineColour (the red label from the owner's style images). libass
+    // auto-sizes the box to the text; Outline sets the padding. This is the
+    // reliable fallback after \p1 vector labels anchored unpredictably in
+    // this libass build (measured 2026-12-04).
+    ...(opts.keywordLabel
+      ? [
+          `Style: Keyword,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.primaryColor)},${hexToAss(opts.keywordLabel.color)},&H80000000,-1,0,0,0,100,100,0,0,3,${Math.round((opts.keywordLabel.padX ?? 36) / 2)},0,2,40,40,${marginV},1`,
+        ]
+      : []),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
