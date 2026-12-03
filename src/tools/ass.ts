@@ -41,6 +41,11 @@ export type AssOptions = {
   highlight?: 'clip'; // default: no word highlight
   secondaryColor?: string; // unspoken word colour; default '#909090'
   spacePx?: number; // inter-word space width in PlayRes pixels, same font+size
+  // Red label behind each keyword (owner style images 2026-12-04: emphasized
+  // phrase sits on a rough-edged red brush label, text cream on top). Drawn
+  // as a \\p1 vector underlay in the label colour, sized from the keyword's
+  // widthPx (measured at the keyword size) plus padding; skipped without it.
+  keywordLabel?: { color: string; padX?: number }; // e.g. { color: '#C4412F' }
 };
 
 export type AssWord = StyledWord & { widthPx?: number };
@@ -212,6 +217,29 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
     // the keyword pops when its word is spoken, then holds to the cue end
     const kwStart = assTime(w.start);
     const mv = marginV + (kws.length - 1 - i) * kwLineH;
+    const kwW = (w as AssWord).widthPx;
+    if (opts.keywordLabel && kwW !== undefined) {
+      // vector label under the keyword: a cut-corner rectangle (the corner
+      // cuts fake the rough brush edge), same pop timing as the keyword.
+      // Text bottom sits at playResY - mv; the box extends ~0.15x below the
+      // descender and ~1.2x above it.
+      const padX = opts.keywordLabel.padX ?? 36;
+      const W = Math.round(kwW + padX * 2);
+      const H = Math.round(kwSize * 1.35);
+      const yb = playResY - mv + Math.round(kwSize * 0.15);
+      const cy = yb - H / 2;
+      const cx = playResX / 2;
+      const c = Math.round(H * 0.12); // corner cut
+      const hw = Math.round(W / 2);
+      const hh = Math.round(H / 2);
+      const path =
+        `m ${-hw + c} ${-hh} l ${hw - c} ${-hh} l ${hw} ${-hh + c} ` +
+        `l ${hw} ${hh - c} l ${hw - c} ${hh} l ${-hw + c} ${hh} ` +
+        `l ${-hw} ${hh - c} l ${-hw} ${-hh + c} l ${-hw + c} ${-hh}`;
+      events.push(
+        `Dialogue: 0,${kwStart},${end},Base,,0,0,0,,{\\pos(${cx},${cy})\\an5\\p1\\bord0\\shad0\\1c${hexToAss(opts.keywordLabel.color)}}${kwEntrance}${path}`
+      );
+    }
     const text = kwEntrance + styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size);
     events.push(`Dialogue: 0,${kwStart},${end},Base,,0,0,${mv},,${text}`);
   });

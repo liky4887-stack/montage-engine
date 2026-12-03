@@ -173,4 +173,28 @@ describe('ASS builder (multi-font captions)', () => {
     expect(REFERENCE_CAPTION_STYLE.marginV).toBeGreaterThanOrEqual(280);
     expect(REFERENCE_CAPTION_STYLE.marginV).toBeLessThanOrEqual(360);
   });
+
+  it('keyword label draws a red vector underlay under the keyword text', () => {
+    const rtl = [
+      { word: 'لما', start: 0, end: 0.5, widthPx: 100 },
+      { word: 'ذنوب', start: 0.5, end: 1.4, style: { color: '#F6DEBE' }, widthPx: 360 },
+      { word: 'الخلوات', start: 1.4, end: 2, widthPx: 180 },
+    ];
+    const ass = buildAss(rtl, {
+      baseFont: 'Tinta Arabic',
+      size: 68,
+      primaryColor: '#F6DEBE',
+      layout: 'stacked',
+      keywordLabel: { color: '#C4412F' },
+      marginV: 320,
+    });
+    // red fill (#C4412F -> &H2F41C4) on a \p1 drawing, starting with the keyword
+    expect(ass).toContain('\\p1\\bord0\\shad0\\1c&H2F41C4');
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\pos(360,');
+    // label event comes before the keyword text event (rendered under it)
+    const labelIdx = ass.indexOf('\\p1\\bord0');
+    const kwIdx = ass.indexOf('}ذنوب{');
+    expect(labelIdx).toBeGreaterThan(-1);
+    expect(kwIdx).toBeGreaterThan(labelIdx);
+  });
 });
