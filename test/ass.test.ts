@@ -141,8 +141,9 @@ describe('ASS builder (multi-font captions)', () => {
       grouping: 'phrased',
     });
     expect(REFERENCE_CAPTION_STYLE.size).toBeGreaterThanOrEqual(64);
-    // 45-52% height on a 1280 frame: caption block centre lands mid-screen
-    expect(REFERENCE_CAPTION_STYLE.marginV).toBeGreaterThanOrEqual(450);
-    expect(REFERENCE_CAPTION_STYLE.marginV).toBeLessThanOrEqual(560);
+    // owner correction 2026-12-04 1:26 AM: below the middle, about 25% of
+    // frame height up from the bottom (centre ~75% down from top)
+    expect(REFERENCE_CAPTION_STYLE.marginV).toBeGreaterThanOrEqual(280);
+    expect(REFERENCE_CAPTION_STYLE.marginV).toBeLessThanOrEqual(360);
   });
 });

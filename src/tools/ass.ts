@@ -46,7 +46,7 @@ export const REFERENCE_CAPTION_STYLE: Partial<AssOptions> = {
   layout: 'stacked',
   keywordScale: 2.2,
   size: 68,
-  marginV: 500,
+  marginV: 320,
   karaoke: true,
   grouping: 'phrased',
 };
