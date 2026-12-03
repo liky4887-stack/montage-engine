@@ -7,10 +7,15 @@ export type TokenRecord = { expiresAt: number };
 // which is one 6-digit code typed into the app on the same phone.
 const accessTokens = new Map<string, TokenRecord>();
 const refreshTokens = new Map<string, TokenRecord>();
-let pairingCode: string | null = '123456';
+let pairingCode: string | null = null;
 const pairingAttempts: number[] = [];
 
-export function newPairingCode(): string { pairingCode = '123456'; return pairingCode; }
+// One-time 6-digit code, printed in the Termux window at startup.
+// Never a fixed value: the engine trusts whoever types this code.
+export function newPairingCode(): string {
+  pairingCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+  return pairingCode;
+}
 
 export function getPairingCode(): string | null {
   return pairingCode;
