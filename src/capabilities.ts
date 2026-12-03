@@ -14,6 +14,7 @@ export type CapabilityReport = {
   python3: { available: boolean; version: string | null };
   vendoredTools: { dir: string; present: boolean; tools: string[] };
   whisper: { available: boolean; binary: string | null };
+  fonts: { arabic: string[] };
   renderer: 'ffmpeg' | 'hyperframes';
   features: {
     broll: { available: boolean; mode: 'overlay' | 'unavailable'; note: string };
@@ -65,11 +66,19 @@ export async function probeCapabilities(
 
   const hfVer = await binaryVersion(runner, 'hyperframes', ['--version']);
 
+  // Arabic fonts installed on the device (multi-font Arabic captions need them).
+  let arabicFonts: string[] = [];
+  const fc = await runner('fc-list', [':lang=ar', 'family'], { timeoutMs: 10_000 });
+  if (fc.code === 0 && fc.stdout.trim()) {
+    arabicFonts = [...new Set(fc.stdout.split('\n').map((l) => l.split(',')[0].trim()).filter(Boolean))].sort();
+  }
+
   return {
     ffmpeg: { available: ffVer !== null, version: ffVer },
     python3: { available: pyVer !== null, version: pyVer },
     vendoredTools: { dir: toolsDir, present, tools },
     whisper: { available: whisperBinary !== null, binary: whisperBinary },
+    fonts: { arabic: arabicFonts },
     renderer: 'ffmpeg', // see docs/renderer-decision.md
     features: {
       broll: ffVer !== null && present

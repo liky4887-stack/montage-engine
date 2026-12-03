@@ -12,6 +12,7 @@ describe('vendored tool registry', () => {
     expect(missing).toEqual([]);
     expect(ok).toBe(true);
     for (const name of Object.keys(TOOLS) as ToolName[]) {
+      if (name === 'ffmpeg') continue; // system binary, not a vendored script
       expect(fs.existsSync(path.join(TOOL_SCRIPTS_DIR, TOOLS[name].script))).toBe(true);
     }
   });

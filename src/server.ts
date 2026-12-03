@@ -94,7 +94,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (!result.ok) return reply.status(422).send({ ok: false, errors: result.errors });
     try {
       const preview = editPlanToCommands(result.plan, { inputs, outputDir: body.outputDir, jobId });
-      return reply.send({ ok: true, dryRun: true, commands: preview.commands, finalOutput: preview.finalOutput, srt: preview.srt ?? null });
+      return reply.send({ ok: true, dryRun: true, commands: preview.commands, finalOutput: preview.finalOutput, srt: preview.srt ?? null, ass: preview.ass ?? null });
     } catch (err) {
       return reply.status(422).send({ ok: false, errors: [(err as Error).message] });
     }

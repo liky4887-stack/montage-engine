@@ -25,18 +25,45 @@ export const editPlanSchema = z.object({
             in: z.number().min(0),
             out: z.number().min(0),
             track: z.number().int().min(0).max(3).default(0),
-            transition: z.enum(['cut', 'fade', 'dissolve']).default('cut'),
+            transition: z.enum(['cut', 'fade', 'dissolve', 'burn']).default('cut'),
           })
         )
         .max(100)
         .refine((clips) => clips.every((c) => c.out > c.in), 'clip out must be after clip in'),
     })
     .default({ clips: [] }),
+  zooms: z
+    .array(
+      z.object({
+        start: z.number().min(0),
+        end: z.number().min(0),
+        from: z.number().min(1).max(3).default(1),
+        to: z.number().min(1).max(3),
+        easing: z.enum(['linear', 'easeIn', 'easeOut', 'snap']).default('linear'),
+      })
+    )
+    .max(30)
+    .default([]),
   captions: z
     .object({
       styleId: z.enum(['clean', 'bold', 'karaoke']),
       words: z
-        .array(z.object({ word: cleanString(40), start: z.number().min(0), end: z.number().min(0) }))
+        .array(
+          z.object({
+            word: cleanString(40),
+            start: z.number().min(0),
+            end: z.number().min(0),
+            // Per-keyword override (e.g. a red italic serif keyword inside a sans sentence).
+            // Any styled word switches the render path from SRT to engine-built ASS.
+            style: z
+              .object({
+                font: cleanString(60).optional(),
+                color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+                italic: z.boolean().optional(),
+              })
+              .optional(),
+          })
+        )
         .max(5000)
         .default([]),
     })
@@ -55,8 +82,26 @@ export const editPlanSchema = z.object({
       normaliseLufs: z.number().min(-40).max(0).default(-16),
       duck: z.boolean().default(false),
       musicTrackId: z.string().max(64).nullable().default(null),
+      sfx: z
+        .object({
+          // Short synthesized accent on selected word starts (whoosh/zap, not a metronome).
+          tick: z
+            .object({
+              enabled: z.boolean().default(false),
+              density: z.number().min(0).max(1).default(0.45),
+              volumeDb: z.number().min(-40).max(0).default(-18),
+              seed: z.number().int().min(0).default(1),
+            })
+            .default({ enabled: false, density: 0.45, volumeDb: -18, seed: 1 }),
+        })
+        .default({ tick: { enabled: false, density: 0.45, volumeDb: -18, seed: 1 } }),
     })
-    .default({ normaliseLufs: -16, duck: false, musicTrackId: null }),
+    .default({
+      normaliseLufs: -16,
+      duck: false,
+      musicTrackId: null,
+      sfx: { tick: { enabled: false, density: 0.45, volumeDb: -18, seed: 1 } },
+    }),
   overlays: z
     .array(
       z.object({
@@ -111,6 +156,13 @@ export function validateEditPlan(raw: unknown, ctx: PlanContext): { ok: true; pl
   }
   for (const word of plan.captions.words) {
     if (word.end <= word.start) errors.push(`caption word "${word.word}" has bad timing`);
+  }
+  {
+    const zs = [...plan.zooms].sort((a, b) => a.start - b.start);
+    for (let i = 0; i < zs.length; i++) {
+      if (zs[i].end <= zs[i].start) errors.push(`zoom ${i} ends before it starts`);
+      if (i > 0 && zs[i].start < zs[i - 1].end) errors.push('zooms must not overlap');
+    }
   }
   for (const shot of plan.shotList) {
     for (const [key, value] of Object.entries(shot)) {

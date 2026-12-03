@@ -129,6 +129,26 @@ export function styleCatalog(): StyleCatalogEntry[] {
   return [...presets, ...recipes];
 }
 
+// The reference video's look, measured 2026-12-04 (/downloads/video-9e9b42aa.mp4):
+// bold sans base captions, red italic serif keyword, instant-appear entrance
+// with 93%->100% scale over ~220ms, descending whoosh accents on some word
+// starts, slow zoom rhythm, -14 LUFS. Reproducible with the cinematic preset
+// plus these exact parameters.
+export const REFERENCE_LOOK = {
+  presetId: 'cinematic',
+  captions: {
+    baseFont: 'Montserrat',
+    size: 64,
+    primaryColor: '#FFFFFF',
+    marginV: 380, // ~60% of a 1280-tall frame, where the reference captions sit
+    entrance: { fromScale: 93, settleMs: 220, accel: 0.7 },
+    keyword: { color: '#FF0000', italic: true, font: 'Playfair Display' },
+  },
+  sfx: { tick: { enabled: true, density: 0.45, volumeDb: -18 } },
+  zoom: { beatSec: 1.4, depth: 0.18 },
+  loudness: { lufs: -14 },
+} as const;
+
 // Engine caption styles are clean | bold | karaoke (see schemas.ts). Ghost caption
 // styles map onto them: clean (keyword-colour pop) -> bold, editorial (quiet
 // lowercase) -> clean, house (meme outline) -> karaoke.

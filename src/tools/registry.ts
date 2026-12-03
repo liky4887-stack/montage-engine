@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const TOOL_SCRIPTS_DIR = path.resolve(here, '../../tools/ffmpeg-skill/scripts');
 
-export type ToolName = 'cut' | 'fit' | 'silence' | 'loudness' | 'caption' | 'probe';
+export type ToolName = 'cut' | 'fit' | 'silence' | 'loudness' | 'caption' | 'probe' | 'join' | 'ffmpeg';
 
 export type ToolSpec = {
   name: ToolName;
@@ -47,6 +47,16 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
     script: 'probe.py',
     description: 'Inspect media files (duration, streams, keyframes) as JSON',
   },
+  join: {
+    name: 'join',
+    script: 'join.py',
+    description: 'Join clips with xfade transitions (fade, dissolve, fadewhite, ...)',
+  },
+  ffmpeg: {
+    name: 'ffmpeg',
+    script: 'ffmpeg', // raw ffmpeg binary, not a Python script
+    description: 'Direct ffmpeg pass for engine-built filter graphs (zoom, tick SFX)',
+  },
 };
 
 export type ToolCommand = {
@@ -56,12 +66,14 @@ export type ToolCommand = {
 };
 
 export function toolCommand(name: ToolName, args: string[]): ToolCommand {
+  if (name === 'ffmpeg') return { tool: name, script: 'ffmpeg', args };
   return { tool: name, script: path.join(TOOL_SCRIPTS_DIR, TOOLS[name].script), args };
 }
 
 export function vendoredToolsPresent(): { ok: boolean; missing: ToolName[] } {
+  // 'ffmpeg' is the system binary, not a vendored script.
   const missing = (Object.keys(TOOLS) as ToolName[]).filter(
-    (name) => !fs.existsSync(path.join(TOOL_SCRIPTS_DIR, TOOLS[name].script))
+    (name) => name !== 'ffmpeg' && !fs.existsSync(path.join(TOOL_SCRIPTS_DIR, TOOLS[name].script))
   );
   return { ok: missing.length === 0, missing };
 }
