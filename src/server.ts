@@ -5,6 +5,9 @@ import fs from 'fs';
 import path from 'path';
 import { config, ensureMediaDir } from './config.js';
 import { allowPairingAttempt, pair, verifyAccessToken } from './auth.js';
+import { probeCapabilities, CapabilityReport } from './capabilities.js';
+import { validateEditPlan, PlanContext } from './schemas.js';
+import { editPlanToCommands } from './tools/editPlanToCommands.js';
 
 function bearerToken(req: FastifyRequest): string | null {
   const header = req.headers.authorization;
@@ -42,7 +45,60 @@ export async function buildApp(): Promise<FastifyInstance> {
     return reply.send(tokens);
   });
 
-  app.get('/capabilities', { preHandler: requirePair }, async () => ({ ok: true, capabilities: [] }));
+  // Real capability probe, cached 30s so the app can poll cheaply.
+  let capCache: { at: number; report: CapabilityReport } | null = null;
+  app.get('/capabilities', { preHandler: requirePair }, async () => {
+    if (!capCache || Date.now() - capCache.at > 30_000) {
+      capCache = { at: Date.now(), report: await probeCapabilities() };
+    }
+    return { ok: true, ...capCache.report };
+  });
+
+  // Validate a raw EditPlan against device context. Never executes anything.
+  app.post('/plans/validate', { preHandler: requirePair }, async (req, reply) => {
+    const body = (req.body ?? {}) as { plan?: unknown; ctx?: unknown };
+    const ctx = body.ctx as PlanContext | undefined;
+    if (!ctx || !Array.isArray(ctx.knownFileIds) || typeof ctx.durations !== 'object' || typeof ctx.maxDuration !== 'number') {
+      return reply.status(400).send({ error: 'ctx with knownFileIds, durations and maxDuration is required' });
+    }
+    const result = validateEditPlan(body.plan, ctx);
+    if (!result.ok) return reply.status(422).send({ ok: false, errors: result.errors });
+    return reply.send({ ok: true, plan: result.plan });
+  });
+
+  // Dry-run preview: the validated plan's ffmpeg command list. Nothing runs.
+  app.post('/plans/preview', { preHandler: requirePair }, async (req, reply) => {
+    const body = (req.body ?? {}) as {
+      plan?: unknown;
+      ctx?: unknown;
+      inputs?: unknown;
+      outputDir?: unknown;
+      jobId?: unknown;
+    };
+    const ctx = body.ctx as PlanContext | undefined;
+    if (!ctx || !Array.isArray(ctx.knownFileIds) || typeof ctx.durations !== 'object' || typeof ctx.maxDuration !== 'number') {
+      return reply.status(400).send({ error: 'ctx with knownFileIds, durations and maxDuration is required' });
+    }
+    const jobId = typeof body.jobId === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(body.jobId) ? body.jobId : null;
+    if (!jobId) return reply.status(400).send({ error: 'jobId must be 1-64 chars of letters, digits or dash' });
+    if (typeof body.outputDir !== 'string' || !body.outputDir.startsWith(config.mediaDir)) {
+      return reply.status(400).send({ error: 'outputDir must be inside the media dir' });
+    }
+    const inputs = (body.inputs ?? {}) as Record<string, string>;
+    for (const p of Object.values(inputs)) {
+      if (typeof p !== 'string' || !p.startsWith(config.mediaDir)) {
+        return reply.status(400).send({ error: 'all input paths must be inside the media dir' });
+      }
+    }
+    const result = validateEditPlan(body.plan, ctx);
+    if (!result.ok) return reply.status(422).send({ ok: false, errors: result.errors });
+    try {
+      const preview = editPlanToCommands(result.plan, { inputs, outputDir: body.outputDir, jobId });
+      return reply.send({ ok: true, dryRun: true, commands: preview.commands, finalOutput: preview.finalOutput, srt: preview.srt ?? null });
+    } catch (err) {
+      return reply.status(422).send({ ok: false, errors: [(err as Error).message] });
+    }
+  });
 
   app.post('/uploads', { preHandler: requirePair }, async (req, reply) => {
     try {
