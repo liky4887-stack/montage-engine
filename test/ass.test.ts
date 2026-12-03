@@ -190,7 +190,7 @@ describe('ASS builder (multi-font captions)', () => {
     });
     // red fill (#C4412F -> &H2F41C4) on a \p1 drawing, starting with the keyword
     expect(ass).toContain('\\p1\\bord0\\shad0\\1c&H2F41C4');
-    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\pos(360,');
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,0,,{\\p1');
     // label event comes before the keyword text event (rendered under it)
     const labelIdx = ass.indexOf('\\p1\\bord0');
     const kwIdx = ass.indexOf('}ذنوب{');

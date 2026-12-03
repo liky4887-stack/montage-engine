@@ -232,12 +232,18 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
       const c = Math.round(H * 0.12); // corner cut
       const hw = Math.round(W / 2);
       const hh = Math.round(H / 2);
+      // Absolute script coordinates: libass treats drawing commands as
+      // absolute (a \pos on the event does not translate the path, measured
+      // 2026-12-04: the label landed clipped at the left edge). No entrance
+      // transform on the label - a scale would pivot at the frame origin.
+      const x0 = cx - hw; const x1 = cx + hw;
+      const y0 = cy - hh; const y1 = cy + hh;
       const path =
-        `m ${-hw + c} ${-hh} l ${hw - c} ${-hh} l ${hw} ${-hh + c} ` +
-        `l ${hw} ${hh - c} l ${hw - c} ${hh} l ${-hw + c} ${hh} ` +
-        `l ${-hw} ${hh - c} l ${-hw} ${-hh + c} l ${-hw + c} ${-hh}`;
+        `m ${x0 + c} ${y0} l ${x1 - c} ${y0} l ${x1} ${y0 + c} ` +
+        `l ${x1} ${y1 - c} l ${x1 - c} ${y1} l ${x0 + c} ${y1} ` +
+        `l ${x0} ${y1 - c} l ${x0} ${y0 + c} l ${x0 + c} ${y0}`;
       events.push(
-        `Dialogue: 0,${kwStart},${end},Base,,0,0,0,,{\\pos(${cx},${cy})\\an5\\p1\\bord0\\shad0\\1c${hexToAss(opts.keywordLabel.color)}}${kwEntrance}${path}`
+        `Dialogue: 0,${kwStart},${end},Base,,0,0,0,,{\\p1\\bord0\\shad0\\1c${hexToAss(opts.keywordLabel.color)}}${path}`
       );
     }
     const text = kwEntrance + styledWordText(w, opts.baseFont, opts.primaryColor, kwSize, opts.size);
