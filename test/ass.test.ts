@@ -112,32 +112,59 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).not.toContain('\\N');
   });
 
-  it('karaoke mode highlights each word at its snapped start time', () => {
+  it('clip highlight reveals each word at its snapped start time, RTL order intact', () => {
+    const rtl = [
+      { word: 'لما', start: 0, end: 0.5, widthPx: 100 },
+      { word: 'فعلت', start: 0.5, end: 1, widthPx: 140 },
+      { word: 'الخلوات', start: 1.4, end: 2, widthPx: 180 },
+    ];
+    const ass = buildAss(rtl, {
+      baseFont: 'Tinta Arabic',
+      size: 68,
+      primaryColor: '#FFFFFF',
+      layout: 'stacked',
+      highlight: 'clip',
+      spacePx: 30,
+      marginV: 320,
+    });
+    // one dim base event carrying the full line in logical order, tag-free body
+    expect(ass).toContain('{\\1c&H909090}');
+    expect(ass).toContain('لما فعلت الخلوات');
+    // no \k anywhere, no mid-line tags inside the body text
+    expect(ass).not.toContain('\\k');
+    // one reveal event per word, each starting when its word is spoken
+    expect(ass).toContain('Dialogue: 0,0:00:00.00,0:00:02.00,Base,,0,0,320,,{\\1c&HFFFFFF\\clip(');
+    expect(ass).toContain('Dialogue: 0,0:00:00.50,0:00:02.00,Base,,0,0,320,,{\\1c&HFFFFFF\\clip(');
+    expect(ass).toContain('Dialogue: 0,0:00:01.40,0:00:02.00,Base,,0,0,320,,{\\1c&HFFFFFF\\clip(');
+    // total width 100+140+180+2*30 = 480, right edge 360+240 = 600.
+    // reveal 0 (first word spoken) covers from word0 left edge - half space: 600-100-15 = 485
+    expect(ass).toContain('\\clip(485,0,615,1280)');
+    // reveal 2 covers the whole line: left edge of last word minus half space = 600-100-30-140-30-180-15 = 105
+    expect(ass).toContain('\\clip(105,0,615,1280)');
+  });
+
+  it('clip highlight without widths falls back to a plain bright line', () => {
     const ass = buildAss(words, {
       baseFont: 'Montserrat',
       size: 64,
       primaryColor: '#FFFFFF',
       layout: 'stacked',
-      karaoke: true,
+      highlight: 'clip',
     });
-    // \k centiseconds from previous word start: Essa 0, eh +30, a +20, sua +10
-    expect(ass).toContain('{\\k0}Essa {\\k30}eh {\\k20}a {\\k10}sua');
-    // unspoken words sit in the dim secondary colour
-    expect(ass).toContain('&H909090');
-    // the keyword event starts when its word is spoken, not at cue start
-    expect(ass).toContain('Dialogue: 0,0:00:00.90,0:00:01.40,Base,,0,0,380,,{\\fscx75');
+    expect(ass).not.toContain('\\clip');
+    expect(ass).not.toContain('&H909090}');
   });
 
-  it('karaoke off keeps the plain body and primary-as-secondary style', () => {
+  it('highlight off keeps the plain body and primary-as-secondary style', () => {
     const ass = buildAss(words, { baseFont: 'Montserrat', size: 64, primaryColor: '#FFFFFF' });
-    expect(ass).not.toContain('\\k0');
+    expect(ass).not.toContain('\\clip');
     expect(ass).toContain('Style: Base,Montserrat,64,&HFFFFFF,&HFFFFFF');
   });
 
   it('REFERENCE_CAPTION_STYLE carries the owner-mandated defaults', () => {
     expect(REFERENCE_CAPTION_STYLE).toMatchObject({
       layout: 'stacked',
-      karaoke: true,
+      highlight: 'clip',
       grouping: 'phrased',
     });
     expect(REFERENCE_CAPTION_STYLE.size).toBeGreaterThanOrEqual(64);

@@ -30,14 +30,20 @@ export type AssOptions = {
   layout?: 'single' | 'stacked'; // default 'single'
   keywordScale?: number; // stacked mode keyword size multiplier; default 2.4
   grouping?: 'fixed' | 'phrased'; // cue grouping; default 'phrased' (2026-12-04 owner feedback)
-  // Word-level highlight following the speech (owner requirement 2026-12-04):
-  // every word starts in SecondaryColour and flips to PrimaryColour at its
-  // (snapped) start time via \k tags. RTL-safe: \k splits the line into
-  // single-word runs, and libass lays single-word runs out in correct RTL
-  // order (the run-split bug only affects multi-word runs).
-  karaoke?: boolean; // default false
-  secondaryColor?: string; // unspoken word colour in karaoke; default '#909090'
+  // Word-level highlight following the speech (owner requirement 2026-12-04).
+  // 'clip' is the RTL-safe implementation; it needs per-word pixel widths
+  // measured with the real caption font (driver supplies AssWord.widthPx and
+  // spacePx) and falls back to a plain bright line without them.
+  // Word-level highlight following the speech (owner requirement 2026-12-04).
+  // 'clip' is the RTL-safe implementation; it needs per-word pixel widths
+  // measured with the real caption font (driver supplies AssWord.widthPx and
+  // spacePx) and falls back to a plain bright line without them.
+  highlight?: 'clip'; // default: no word highlight
+  secondaryColor?: string; // unspoken word colour; default '#909090'
+  spacePx?: number; // inter-word space width in PlayRes pixels, same font+size
 };
+
+export type AssWord = StyledWord & { widthPx?: number };
 
 // The reference style as engine defaults (owner, 2026-12-04): stacked
 // keyword-hierarchy layout, word-level karaoke highlight, big text centred
@@ -47,7 +53,7 @@ export const REFERENCE_CAPTION_STYLE: Partial<AssOptions> = {
   keywordScale: 2.2,
   size: 68,
   marginV: 320,
-  karaoke: true,
+  highlight: 'clip',
   grouping: 'phrased',
 };
 
@@ -110,7 +116,7 @@ export function hasStyledWords(words: StyledWord[]): boolean {
 const RTL_RE = /[\u0591-\u07FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
 
 // libass quirk (measured 2026-12-04 against the vendored ffmpeg/libass): a
-// mid-line override tag (\fn, \1c, \i) splits the line into shaping runs.
+// mid-line override tag (\fn, \\1c, \i) splits the line into shaping runs.
 // libass still lays the RUNS out right-to-left, but words inside a multi-word
 // run are emitted in logical order, so "lama fa'alt <kw>dhunub</kw>
 // al-khalawat" displays with the pre-keyword pair unswapped. Workaround: for
@@ -149,6 +155,8 @@ function rtlCueText(cue: StyledWord[], baseFont: string, primary: string): strin
 const KEYWORD_POP = { fromScale: 75, settleMs: 260, accel: 0.6 };
 
 function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, entranceTag: string): string[] {
+  const playResX = opts.playResX ?? 720;
+  const playResY = opts.playResY ?? 1280;
   const start = assTime(cue[0].start);
   const end = assTime(cue[cue.length - 1].end);
   const kwSize = Math.round(opts.size * (opts.keywordScale ?? 2.4));
@@ -161,22 +169,44 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
   const events: string[] = [];
   if (plain.length) {
     const bodyMv = marginV + kws.length * kwLineH;
-    let body: string;
-    if (opts.karaoke) {
-      // \k values are centiseconds from the previous word's highlight to
-      // this one, so the highlight follows the speech word by word.
-      let prevStart = plain[0].start;
-      body = plain
-        .map((w) => {
-          const k = Math.max(0, Math.round((w.start - prevStart) * 100));
-          prevStart = w.start;
-          return `{\\k${k}}${assEscape(w.word)}`;
-        })
-        .join(' ');
+    const plainText = plain.map((w) => assEscape(w.word)).join(' ');
+    const widthsReady =
+      opts.highlight === 'clip' &&
+      opts.spacePx !== undefined &&
+      plain.every((w) => (w as AssWord).widthPx !== undefined);
+    if (widthsReady) {
+      // Clip-reveal highlight (RTL-safe, replaces \k which libass laid out
+      // left-to-right per tag-delimited run, reversing Arabic cues). Every
+      // event carries the identical full line, so all layers share one
+      // layout; the clip rectangle only reveals. Word 0 is RIGHTMOST; the
+      // reveal for word i covers words 0..i and starts when word i is spoken.
+      const dim = hexToAss(opts.secondaryColor ?? '#909090');
+      const bright = hexToAss(opts.primaryColor);
+      const space = opts.spacePx ?? 0;
+      const total =
+        plain.reduce((s, w) => s + ((w as AssWord).widthPx ?? 0), 0) +
+        space * (plain.length - 1);
+      const rightEdge = playResX / 2 + total / 2;
+      const leftEdges: number[] = [];
+      let cursor = rightEdge;
+      for (const w of plain) {
+        cursor -= (w as AssWord).widthPx ?? 0;
+        leftEdges.push(cursor);
+        cursor -= space;
+      }
+      events.push(
+        `Dialogue: 0,${start},${end},Base,,0,0,${bodyMv},,{\\1c${dim}}${entranceTag}${plainText}`
+      );
+      plain.forEach((w, i) => {
+        const x1 = Math.max(0, Math.round(leftEdges[i] - space / 2));
+        const x2 = Math.min(playResX, Math.round(rightEdge + space / 2));
+        events.push(
+          `Dialogue: 0,${assTime(w.start)},${end},Base,,0,0,${bodyMv},,{\\1c${bright}\\clip(${x1},0,${x2},${playResY})}${entranceTag}${plainText}`
+        );
+      });
     } else {
-      body = plain.map((w) => assEscape(w.word)).join(' ');
+      events.push(`Dialogue: 0,${start},${end},Base,,0,0,${bodyMv},,${entranceTag}${plainText}`);
     }
-    events.push(`Dialogue: 0,${start},${end},Base,,0,0,${bodyMv},,${entranceTag}${body}`);
   }
   kws.forEach((w, i) => {
     // the keyword pops when its word is spoken, then holds to the cue end
@@ -208,7 +238,7 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Base,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.karaoke ? opts.secondaryColor ?? '#909090' : opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,40,40,${marginV},1`,
+    `Style: Base,${assEscape(opts.baseFont)},${opts.size},${hexToAss(opts.primaryColor)},${hexToAss(opts.highlight ? opts.secondaryColor ?? '#909090' : opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,40,40,${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

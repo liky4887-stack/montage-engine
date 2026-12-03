@@ -1,47 +1,52 @@
-// Caption-speech sync correction (2026-12-04, owner feedback: "captions come
-// very late versus the speech"). Measured on the second-video render: whisper
-// word timestamps are unbiased on average (median cue delta +8 ms) but have
-// high variance (p90 +442 ms, worst +938 ms late). Snapping each word start
-// to the nearest measured speech onset within a bounded window fixes the
-// large outliers without touching the well-placed majority.
-//
-// Onsets are energy onsets measured from the audio itself (short-window RMS
-// rising through a noise-relative threshold), computed by the caller. This
-// module only shifts times; it never invents words.
+// Caption-speech sync correction. v1 (nearest-onset snap) collapsed multiple
+// words onto the same strong onset (measured 2026-12-04: words 42-46 all
+// snapped to 30.012s; median energy step at word starts fell to 3.2 dB, and
+// the owner reported rushed/delayed captions). v2 is a constrained snap:
+// each onset is consumed at most once, snapped starts stay strictly ordered
+// with a minimum gap, and the snap window is tight (0.35 s) so a word with
+// no nearby onset keeps its whisper time instead of chasing a distant noise
+// spike. Onsets are energy onsets measured from the audio by the caller;
+// this module only shifts times, it never invents words.
 
 export type SyncWord = { word: string; start: number; end: number };
+
+const MIN_GAP_SEC = 0.06;
 
 export function snapWordsToOnsets(
   words: SyncWord[],
   onsets: number[],
-  maxShiftSec = 0.6
+  maxShiftSec = 0.35
 ): SyncWord[] {
-  if (onsets.length === 0) return words.map((w) => ({ ...w }));
   const sorted = [...onsets].sort((a, b) => a - b);
-  const nearest = (t: number): number => {
-    let lo = 0;
-    let hi = sorted.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (sorted[mid] < t) lo = mid + 1;
-      else hi = mid;
-    }
-    const cand = [sorted[lo], sorted[Math.max(0, lo - 1)]];
-    return cand.reduce((best, c) => (Math.abs(c - t) < Math.abs(best - t) ? c : best), cand[0]);
-  };
+  const used = new Array(sorted.length).fill(false);
   const out: SyncWord[] = [];
   let prevStart = -Infinity;
   for (const w of words) {
-    const on = nearest(w.start);
-    const delta = Math.abs(on - w.start) <= maxShiftSec ? on - w.start : 0;
-    let start = w.start + delta;
-    let end = w.end + delta;
-    // keep starts monotonic and end after start
-    if (start < prevStart) {
-      const fix = prevStart - start;
-      start += fix;
-      end += fix;
+    const floor = prevStart + MIN_GAP_SEC;
+    const lo = w.start - maxShiftSec;
+    const hi = w.start + maxShiftSec;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < sorted.length; i++) {
+      const o = sorted[i];
+      if (o < Math.max(lo, floor)) continue;
+      if (o > hi) break;
+      if (used[i]) continue;
+      const d = Math.abs(o - w.start);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
     }
+    let start: number;
+    if (best >= 0) {
+      used[best] = true;
+      start = sorted[best];
+    } else {
+      start = Math.max(w.start, floor);
+    }
+    const delta = start - w.start;
+    let end = w.end + delta;
     if (end <= start) end = start + 0.04;
     out.push({ ...w, start, end });
     prevStart = start;
