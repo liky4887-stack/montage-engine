@@ -98,6 +98,10 @@ def punch_up(img):
     return out
 
 
+def has_arabic(text: str) -> bool:
+    return any('\u0600' <= ch <= '\u06ff' for ch in text)
+
+
 def draw_text(img, lines, font_path, accent_word, accent_color):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -106,35 +110,53 @@ def draw_text(img, lines, font_path, accent_word, accent_color):
     pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
     W, H = pil.size
     draw = ImageDraw.Draw(pil)
+    # Arabic lines are drawn shaped + right-to-left via libraqm
+    # (direction="rtl", language="ar"). Each line is ONE draw call: splitting
+    # Arabic words into separate runs would break letter shaping.
+    rtl = has_arabic("".join(lines))
+    kwargs = {"direction": "rtl", "language": "ar"} if rtl else {}
     size = int(H * 0.20)
     max_w = int(W * 0.92)
     while size > 40:
         font = ImageFont.truetype(font_path, size)
-        if all(draw.textlength(line, font=font) <= max_w for line in lines):
+        if all(draw.textlength(line, font=font, **kwargs) <= max_w for line in lines):
             break
         size -= 4
     font = ImageFont.truetype(font_path, size)
     stroke = max(4, size // 14)
     line_h = int(size * 1.04)
-    y = H - int(H * 0.07) - line_h * len(lines)
+    # bottom margin covers the line height AND Arabic descenders (ي/ج tails)
+    y = H - int(H * 0.05) - line_h * len(lines) - int(size * 0.30)
     for line in lines:
-        x = int(W * 0.05)
-        if accent_word and accent_word in line.split():
-            pre = line[: line.index(accent_word)]
-            pre_w = draw.textlength(pre, font=font) if pre else 0
-            if pre:
-                draw.text((x, y), pre, font=font, fill=(255, 255, 255),
-                          stroke_width=stroke, stroke_fill=(0, 0, 0))
-            aw_w = draw.textlength(accent_word, font=font)
-            draw.text((x + pre_w, y), accent_word, font=font, fill=accent_color,
-                      stroke_width=stroke, stroke_fill=(0, 0, 0))
-            post = line[line.index(accent_word) + len(accent_word):]
-            if post:
-                draw.text((x + pre_w + aw_w, y), post, font=font, fill=(255, 255, 255),
-                          stroke_width=stroke, stroke_fill=(0, 0, 0))
+        if rtl:
+            x_right = int(W * 0.95)
+            draw.text((x_right, y), line, font=font, fill=(255, 255, 255),
+                      anchor="ra", stroke_width=stroke, stroke_fill=(0, 0, 0), **kwargs)
+            if accent_word and accent_word in line.split():
+                # accent (payoff, last word) sits at the LEFT end of the RTL
+                # line: its right edge = x_right - width(everything before it)
+                pre = line[: line.index(accent_word)]
+                pre_w = draw.textlength(pre, font=font, **kwargs) if pre else 0
+                draw.text((x_right - pre_w, y), accent_word, font=font, fill=accent_color,
+                          anchor="ra", stroke_width=stroke, stroke_fill=(0, 0, 0), **kwargs)
         else:
-            draw.text((x, y), line, font=font, fill=(255, 255, 255),
-                      stroke_width=stroke, stroke_fill=(0, 0, 0))
+            x = int(W * 0.05)
+            if accent_word and accent_word in line.split():
+                pre = line[: line.index(accent_word)]
+                pre_w = draw.textlength(pre, font=font) if pre else 0
+                if pre:
+                    draw.text((x, y), pre, font=font, fill=(255, 255, 255),
+                              stroke_width=stroke, stroke_fill=(0, 0, 0))
+                aw_w = draw.textlength(accent_word, font=font)
+                draw.text((x + pre_w, y), accent_word, font=font, fill=accent_color,
+                          stroke_width=stroke, stroke_fill=(0, 0, 0))
+                post = line[line.index(accent_word) + len(accent_word):]
+                if post:
+                    draw.text((x + pre_w + aw_w, y), post, font=font, fill=(255, 255, 255),
+                              stroke_width=stroke, stroke_fill=(0, 0, 0))
+            else:
+                draw.text((x, y), line, font=font, fill=(255, 255, 255),
+                          stroke_width=stroke, stroke_fill=(0, 0, 0))
         y += line_h
     return cv2.cvtColor(pil_to_bgr(pil), cv2.COLOR_RGB2BGR)
 
