@@ -1,0 +1,209 @@
+{
+ "_comment": "Video 4 (desert tea morning dua, 14.5s) verified reference sample. The owner confirmed this exact published-text wording on 2026-12-04 after listening to the v2 render: 'excellent, no wrong words'. Text sources: Abu Dawud 5058 (dorar.net/h/WGOQqgTT), Tabarani via Ka'b ibn Ujrah (islamweb majma' al-zawa'id 6949), Abu Dawud 5073 morning dua (hdith.com/h/OLPsFYhYrT). Words marked estimated were ASR/alignment-unverifiable but confirmed by the owner's ear.",
+ "confirmedBy": "owner voice note 2026-12-04",
+ "audioDurationSec": 14.54,
+ "ownerApproved": {
+  "words": [
+   "علي",
+   "فأجزل",
+   "ولك",
+   "أو",
+   "بأحد",
+   "من",
+   "خلقك",
+   "فمنك",
+   "لا",
+   "لك",
+   "فلك",
+   "الشكر"
+  ],
+  "evidence": "owner confirmed v2 render 2026-12-04: no wrong words"
+ },
+ "words": [
+  {
+   "word": "الحمد",
+   "start": 0.12,
+   "end": 0.45999999999999996
+  },
+  {
+   "word": "لله",
+   "start": 0.42,
+   "end": 0.74
+  },
+  {
+   "word": "الذي",
+   "start": 0.77,
+   "end": 0.97
+  },
+  {
+   "word": "من",
+   "start": 0.95,
+   "end": 1.21
+  },
+  {
+   "word": "علي",
+   "start": 1.23,
+   "end": 1.53,
+   "estimated": true
+  },
+  {
+   "word": "فأفضل",
+   "start": 1.52,
+   "end": 2.44
+  },
+  {
+   "word": "وأعطاني",
+   "start": 2.41,
+   "end": 3.29
+  },
+  {
+   "word": "فأجزل",
+   "start": 3.32,
+   "end": 4.02,
+   "estimated": true
+  },
+  {
+   "word": "اللهم",
+   "start": 4.04,
+   "end": 4.54
+  },
+  {
+   "word": "لك",
+   "start": 4.55,
+   "end": 4.8100000000000005
+  },
+  {
+   "word": "الحمد",
+   "start": 4.77,
+   "end": 5.169999999999999
+  },
+  {
+   "word": "شكرا",
+   "start": 5.15,
+   "end": 5.73
+  },
+  {
+   "word": "ولك",
+   "start": 5.73,
+   "end": 6.2700000000000005,
+   "estimated": true
+  },
+  {
+   "word": "المن",
+   "start": 6.26,
+   "end": 6.64
+  },
+  {
+   "word": "فضلا",
+   "start": 6.65,
+   "end": 7.19
+  },
+  {
+   "word": "اللهم",
+   "start": 7.23,
+   "end": 7.950000000000001
+  },
+  {
+   "word": "ما",
+   "start": 7.93,
+   "end": 8.169999999999998
+  },
+  {
+   "word": "أصبح",
+   "start": 8.15,
+   "end": 8.55
+  },
+  {
+   "word": "بي",
+   "start": 8.57,
+   "end": 8.89
+  },
+  {
+   "word": "من",
+   "start": 8.9,
+   "end": 9.06
+  },
+  {
+   "word": "نعمة",
+   "start": 9.06,
+   "end": 9.48
+  },
+  {
+   "word": "أو",
+   "start": 9.5,
+   "end": 9.66,
+   "estimated": true
+  },
+  {
+   "word": "بأحد",
+   "start": 9.67,
+   "end": 10.01,
+   "estimated": true
+  },
+  {
+   "word": "من",
+   "start": 9.96,
+   "end": 10.34,
+   "estimated": true
+  },
+  {
+   "word": "خلقك",
+   "start": 10.39,
+   "end": 10.57,
+   "estimated": true
+  },
+  {
+   "word": "فمنك",
+   "start": 10.56,
+   "end": 10.6,
+   "estimated": true
+  },
+  {
+   "word": "وحدك",
+   "start": 10.64,
+   "end": 11.020000000000001
+  },
+  {
+   "word": "لا",
+   "start": 10.92,
+   "end": 11.1,
+   "estimated": true
+  },
+  {
+   "word": "شريك",
+   "start": 11.09,
+   "end": 11.53
+  },
+  {
+   "word": "لك",
+   "start": 11.57,
+   "end": 12.410000000000002,
+   "estimated": true
+  },
+  {
+   "word": "فلك",
+   "start": 12.41,
+   "end": 12.61,
+   "estimated": true
+  },
+  {
+   "word": "الحمد",
+   "start": 12.56,
+   "end": 12.96,
+   "style": {
+    "color": "#FFFFFF"
+   }
+  },
+  {
+   "word": "ولك",
+   "start": 12.98,
+   "end": 13.22
+  },
+  {
+   "word": "الشكر",
+   "start": 13.21,
+   "end": 13.59,
+   "estimated": true
+  }
+ ]
+}
