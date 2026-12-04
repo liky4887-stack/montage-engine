@@ -349,3 +349,67 @@ describe('white caption default (owner 2026-12-04)', () => {
     expect(REFERENCE_CAPTION_STYLE.primaryColor).toBe('#FFFFFF');
   });
 });
+
+describe('E5 progress overlay (opt-in)', () => {
+  const base = { baseFont: 'thmanyah serif display', size: 68, primaryColor: '#FFFFFF' };
+  const ws = [
+    { word: 'a', start: 0, end: 1 },
+    { word: 'b', start: 1, end: 2 },
+  ];
+
+  it('adds no overlay by default', () => {
+    expect(buildAss(ws, base)).not.toContain('Progress');
+  });
+
+  it('emits a Progress style and stepping counter events when set', () => {
+    const ass = buildAss(ws, { ...base, progress: { total: 3, everySec: 1 } });
+    expect(ass).toContain('Style: Progress');
+    expect(ass).toContain('Dialogue: 2,0:00:00.00,0:00:01.00,Progress,,0,0,0,,1/3');
+    expect(ass).toContain('Dialogue: 2,0:00:01.00,0:00:02.00,Progress,,0,0,0,,2/3');
+    expect(ass).not.toContain('3/3'); // duration ends at 2s
+  });
+
+  it('supports a custom format (e.g. Arabic)', () => {
+    const ass = buildAss(ws, { ...base, progress: { total: 10, everySec: 1, format: (i, n) => `${i} من ${n}` } });
+    expect(ass).toContain('1 من 10');
+  });
+});
+
+describe('E6 payoff hold (opt-in)', () => {
+  const base = { baseFont: 'thmanyah serif display', size: 68, primaryColor: '#FFFFFF' };
+  const ws = [
+    { word: 'a', start: 0, end: 0.4 },
+    { word: 'b', start: 2, end: 2.4 }, // second page (gap > 0.45s)
+  ];
+
+  it('holds only the last page, only when asked', () => {
+    const plain = buildAss(ws, base);
+    expect(plain).toContain('0:00:02.00,0:00:02.40');
+    const held = buildAss(ws, { ...base, holdLastPageMs: 2000 });
+    expect(held).toContain('0:00:02.00,0:00:04.40');
+    expect(held).toContain('0:00:00.00,0:00:00.40'); // first page untouched
+  });
+});
+
+describe('E7 first-frame hook check', () => {
+  const base = { baseFont: 'thmanyah serif display', size: 68, primaryColor: '#FFFFFF' };
+
+  it('passes when the first word starts inside the lead-in budget', () => {
+    const report: AssBuildReport = {};
+    buildAss([{ word: 'a', start: 0.12, end: 0.5 }], { ...base, report });
+    expect(report.hookCheck).toEqual({ firstWordStartSec: 0.12, leadInOk: true, maxLeadInSec: 0.3 });
+  });
+
+  it('flags dead air at the start without changing anything', () => {
+    const report: AssBuildReport = {};
+    buildAss([{ word: 'a', start: 1.2, end: 1.6 }], { ...base, report });
+    expect(report.hookCheck?.leadInOk).toBe(false);
+  });
+
+  it('handles an empty word list', () => {
+    const report: AssBuildReport = {};
+    buildAss([], { ...base, report });
+    expect(report.hookCheck?.firstWordStartSec).toBeNull();
+    expect(report.hookCheck?.leadInOk).toBe(true);
+  });
+});

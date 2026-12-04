@@ -5,6 +5,8 @@ import { wordsToSrt } from './srt.js';
 import { buildAss, hasStyledWords, type AssOptions } from './ass.js';
 import { selectTicks, buildTickMixFilter } from '../pipeline/tickSfx.js';
 import { buildZoomFilter } from '../pipeline/zooms.js';
+import { buildSoundBridgeCutFilter } from '../pipeline/soundBridge.js';
+import { duckSegments, buildDuckVolumeExpression } from './ducking.js';
 
 // Maps a validated EditPlan to an ordered list of vendored-tool commands.
 // Pure function: no ffmpeg, no filesystem writes. The runner (Phase B) executes
@@ -56,7 +58,24 @@ export function editPlanToCommands(plan: EditPlan, opts: PlanInputs): PlanComman
   if (plan.timeline.clips.length > 0) {
     const clips = [...plan.timeline.clips].sort((a, b) => a.in - b.in);
     const wantsTransition = clips.some((c) => c.transition !== 'cut');
-    if (!wantsTransition) {
+    const wantsBridge = clips.some((c) => c.audioLeadMs > 0 || c.audioTrailMs > 0);
+    if (wantsBridge) {
+      // E3/#6 sound bridge: J/L-cut offsets need per-clip audio trims, which
+      // the segment cut tool can't express - one filter_complex does it all.
+      const target = out('cut');
+      const { filterComplex } = buildSoundBridgeCutFilter(clips);
+      commands.push(
+        toolCommand('ffmpeg', [
+          '-i', current,
+          '-filter_complex', filterComplex,
+          '-map', '[v]', '-map', '[a]',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+          '-c:a', 'aac',
+          '-y', target,
+        ])
+      );
+      current = target;
+    } else if (!wantsTransition) {
       const segments = clips.map((c) => `${seconds(c.in)}-${seconds(c.out)}`).join(',');
       const target = out('cut');
       commands.push(toolCommand('cut', [current, '-o', target, '--segments', segments, '--accurate']));
@@ -167,6 +186,27 @@ export function editPlanToCommands(plan: EditPlan, opts: PlanInputs): PlanComman
       );
       current = target;
     }
+  }
+
+  // 3c. music duck (#7, off unless plan.audio.duck): mix the music bed under
+  // the voice, ducked to duckFloorDb during speech (measured segments from
+  // the word timings, not a sidechain). With no words the floor applies
+  // constantly - the plan asked for a bed, there is no speech to follow.
+  if (plan.audio.duck && plan.audio.musicTrackId) {
+    const musicPath = opts.inputs[plan.audio.musicTrackId];
+    if (!musicPath) throw new Error(`no input path for music track id: ${plan.audio.musicTrackId}`);
+    const floorDb = plan.audio.duckFloorDb;
+    const segments = duckSegments(plan.captions.words);
+    const volume =
+      segments.length > 0
+        ? `'${buildDuckVolumeExpression(segments, floorDb)}':eval=frame`
+        : Math.pow(10, floorDb / 20).toFixed(4);
+    const target = out('duck');
+    const fc = `[1:a]volume=${volume}[musicduck];[0:a][musicduck]amix=inputs=2:duration=first:normalize=0[aout]`;
+    commands.push(
+      toolCommand('ffmpeg', ['-i', current, '-i', musicPath, '-filter_complex', fc, '-map', '0:v', '-map', '[aout]', '-c:v', 'copy', '-y', target])
+    );
+    current = target;
   }
 
   // 4. loudness: always finish at the plan's LUFS target.

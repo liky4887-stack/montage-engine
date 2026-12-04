@@ -26,6 +26,14 @@ export const editPlanSchema = z.object({
             out: z.number().min(0),
             track: z.number().int().min(0).max(3).default(0),
             transition: z.enum(['cut', 'fade', 'dissolve', 'burn']).default('cut'),
+            // E3/#6 sound bridges (RESEARCH-DEEP.md): J-cut = this clip's audio
+            // starts audioLeadMs BEFORE its picture; L-cut = this clip's audio
+            // keeps running audioTrailMs AFTER its picture ends. Both default
+            // to 0 (hard cut, the current behaviour); a nonzero value only
+            // applies when the owner/plan sets it explicitly. Bounds keep the
+            // offset inside the neighbouring clip and are validated below.
+            audioLeadMs: z.number().min(0).max(2000).default(0),
+            audioTrailMs: z.number().min(0).max(2000).default(0),
           })
         )
         .max(100)
@@ -53,6 +61,11 @@ export const editPlanSchema = z.object({
             word: cleanString(40),
             start: z.number().min(0),
             end: z.number().min(0),
+            // #3 (RESEARCH.md B6): timing not measured (whisper guess / SRT
+            // split / unaligned forced-alignment word). Estimated words never
+            // receive keyword emphasis; validated below and guarded again in
+            // buildAss. They must be listed in render reports.
+            estimated: z.boolean().optional(),
             // Per-keyword override (e.g. a red italic serif keyword inside a sans sentence).
             // Any styled word switches the render path from SRT to engine-built ASS.
             style: z
@@ -81,6 +94,9 @@ export const editPlanSchema = z.object({
     .object({
       normaliseLufs: z.number().min(-40).max(0).default(-16),
       duck: z.boolean().default(false),
+      // #7 (RESEARCH.md A6): music bed level under speech, -15..-20 per the
+      // study. Only used when duck is true; duck defaults to false.
+      duckFloorDb: z.number().min(-40).max(0).default(-18),
       musicTrackId: z.string().max(64).nullable().default(null),
       sfx: z
         .object({
@@ -99,6 +115,7 @@ export const editPlanSchema = z.object({
     .default({
       normaliseLufs: -16,
       duck: false,
+      duckFloorDb: -18,
       musicTrackId: null,
       sfx: { tick: { enabled: false, density: 0.45, volumeDb: -18, seed: 1 } },
     }),
@@ -146,6 +163,10 @@ export function validateEditPlan(raw: unknown, ctx: PlanContext): { ok: true; pl
   for (const id of plan.sourceFiles) {
     if (!ctx.knownFileIds.includes(id)) errors.push(`unknown source file id: ${id}`);
   }
+  if (plan.audio.duck) {
+    if (!plan.audio.musicTrackId) errors.push('audio.duck requires a musicTrackId');
+    else if (!ctx.knownFileIds.includes(plan.audio.musicTrackId)) errors.push(`unknown music track id: ${plan.audio.musicTrackId}`);
+  }
   for (const clip of plan.timeline.clips) {
     if (!ctx.knownFileIds.includes(clip.sourceFile)) errors.push(`unknown clip source: ${clip.sourceFile}`);
     const dur = ctx.durations[clip.sourceFile];
@@ -156,6 +177,34 @@ export function validateEditPlan(raw: unknown, ctx: PlanContext): { ok: true; pl
   }
   for (const word of plan.captions.words) {
     if (word.end <= word.start) errors.push(`caption word "${word.word}" has bad timing`);
+    // #3: keyword emphasis on an estimated-timing word is never allowed.
+    if (word.estimated && word.style && (word.style.font || word.style.color || word.style.italic)) {
+      errors.push(`caption word "${word.word}" is estimated and must not carry keyword emphasis`);
+    }
+  }
+  {
+    // #6/E3 sound-bridge bounds: the lead/trail must stay inside the
+    // neighbouring material, and offsets only make sense on hard cuts.
+    const clips = [...plan.timeline.clips].sort((a, b) => a.in - b.in);
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      const durMs = (c.out - c.in) * 1000;
+      if (c.audioLeadMs > 0) {
+        if (c.transition !== 'cut') errors.push('audioLeadMs requires a hard cut transition');
+        if (i === 0) errors.push('audioLeadMs on the first clip has no previous picture to play under');
+        if (c.audioLeadMs >= durMs) errors.push('audioLeadMs must be shorter than its clip');
+        if (c.in - c.audioLeadMs / 1000 < 0) errors.push('audioLeadMs reaches before the source start');
+      }
+      if (c.audioTrailMs > 0) {
+        if (c.transition !== 'cut') errors.push('audioTrailMs requires a hard cut transition');
+        if (i === clips.length - 1) errors.push('audioTrailMs on the last clip has no next picture to play under');
+        if (c.audioTrailMs >= durMs) errors.push('audioTrailMs must be shorter than its clip');
+      }
+    }
+    const anyBridge = clips.some((c) => c.audioLeadMs > 0 || c.audioTrailMs > 0);
+    if (anyBridge && clips.some((c) => c.transition !== 'cut')) {
+      errors.push('sound-bridge offsets cannot be combined with transitions in Phase A');
+    }
   }
   {
     const zs = [...plan.zooms].sort((a, b) => a.start - b.start);

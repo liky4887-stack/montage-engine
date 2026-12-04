@@ -61,12 +61,29 @@ export type AssOptions = {
   // driver reports violations and asks. 0 disables the check.
   wordFloorMs?: number; // default 300
   report?: AssBuildReport;
+  // E6 (RESEARCH-DEEP.md): hold the final page on screen after the last word
+  // so the payoff lands (2-5s typical). Off by default (0): holding text over
+  // silence breaks the nothing-over-silence default, so it is set per
+  // project, never assumed.
+  holdLastPageMs?: number;
+  // E7 (RESEARCH-DEEP.md): first-frame hook check (S1: the first frame must
+  // already carry the words; S10: cut to the first word). When report is
+  // passed, report.hookCheck flags a first word starting later than
+  // hookMaxLeadInSec. Report-only: trimming the lead-in changes his video.
+  hookMaxLeadInSec?: number; // default 0.3
+  // E5 (RESEARCH-DEEP.md, S2 "counting as momentum"): optional progress/count
+  // overlay, top-left, small, for counting formats ("3/10"). Off by default;
+  // only a format that counts should turn it on.
+  progress?: { total: number; everySec?: number; format?: (i: number, total: number) => string };
 };
 
 export type WordFloorViolation = { word: string; start: number; end: number; durationMs: number };
 
 // Out-param bag a driver passes to buildAss to receive validation findings.
-export type AssBuildReport = { wordFloorViolations?: WordFloorViolation[] };
+export type AssBuildReport = {
+  wordFloorViolations?: WordFloorViolation[];
+  hookCheck?: { firstWordStartSec: number | null; leadInOk: boolean; maxLeadInSec: number };
+};
 
 // Words whose on-screen time is under the readability floor. Duration is
 // measured from the word's own timing (appear mode shows each word exactly
@@ -322,6 +339,15 @@ function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number, cueE
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
   const floorMs = opts.wordFloorMs ?? 300;
   if (opts.report && floorMs > 0) opts.report.wordFloorViolations = wordFloorViolations(words, floorMs);
+  if (opts.report) {
+    const firstStart = words.length > 0 ? Math.min(...words.map((w) => w.start)) : null;
+    const maxLead = opts.hookMaxLeadInSec ?? 0.3;
+    opts.report.hookCheck = {
+      firstWordStartSec: firstStart,
+      leadInOk: firstStart === null ? true : firstStart <= maxLead,
+      maxLeadInSec: maxLead,
+    };
+  }
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
   const marginV = opts.marginV ?? 380;
@@ -373,7 +399,12 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     // Pagination v2: a page never outlives the next page's first word, so
     // pages can never overlap even when the source timings do.
     const nextStart = (cues[cueIndex + 1] as StyledWord[] | undefined)?.[0]?.start;
-    const cueEndSec = Math.min(cueWords[cueWords.length - 1].end, nextStart ?? Infinity);
+    let cueEndSec = Math.min(cueWords[cueWords.length - 1].end, nextStart ?? Infinity);
+    // E6: only the final page may be held past its last word, and only when
+    // the project explicitly asks (holdLastPageMs).
+    if (cueIndex === cues.length - 1 && (opts.holdLastPageMs ?? 0) > 0) {
+      cueEndSec += (opts.holdLastPageMs ?? 0) / 1000;
+    }
     if (opts.highlight === 'appear') return appearEvents(cueWords, opts, marginV, cueEndSec);
     if (stacked) return stackedEvents(cueWords, opts, marginV, entranceTag, cueEndSec);
     const start = assTime(cue[0].start);
@@ -386,6 +417,22 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
     const text = entranceTag + body;
     return [`Dialogue: 0,${start},${end},Base,,0,0,0,,${text}`];
   });
+
+  // E5: progress/count overlay (opt-in). Small top-left counter stepping
+  // every everySec seconds from 1 to total across the captioned duration.
+  if (opts.progress && opts.progress.total > 0 && cues.length > 0) {
+    const every = opts.progress.everySec ?? 5;
+    const fmt = opts.progress.format ?? ((i: number, total: number) => `${i}/${total}`);
+    const lastCue = cues[cues.length - 1] as StyledWord[];
+    const duration = lastCue[lastCue.length - 1].end + (opts.holdLastPageMs ?? 0) / 1000;
+    const size = Math.max(18, Math.round(opts.size * 0.55));
+    const style = `Style: Progress,${assEscape(opts.baseFont)},${size},${hexToAss(opts.primaryColor)},${hexToAss(opts.primaryColor)},${hexToAss(outline)},&H80000000,-1,0,0,0,100,100,0,0,1,2,0,7,40,40,40,1`;
+    header.splice(header.indexOf('[Events]'), 0, style);
+    for (let t = 0, i = 1; t < duration && i <= opts.progress.total; t += every, i++) {
+      const endT = Math.min(t + every, duration);
+      lines.push(`Dialogue: 2,${assTime(t)},${assTime(endT)},Progress,,0,0,0,,${assEscape(fmt(i, opts.progress.total))}`);
+    }
+  }
 
   return [...header, ...lines, ''].join('\r\n');
 }

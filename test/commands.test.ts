@@ -113,3 +113,49 @@ describe('editPlanToCommands stage wiring', () => {
     expect(r.commands.some((c) => c.tool === 'ffmpeg')).toBe(false);
   });
 });
+
+describe('editPlanToCommands: sound bridges and ducking', () => {
+  it('routes offset clips through one ffmpeg filter_complex, not the cut tool', () => {
+    const plan = editPlanSchema.parse({
+      version: 1, sourceFiles: ['f1'],
+      timeline: { clips: [
+        { sourceFile: 'f1', in: 0, out: 5, audioTrailMs: 250 },
+        { sourceFile: 'f1', in: 10, out: 14, audioLeadMs: 150 },
+      ]},
+    });
+    const r = editPlanToCommands(plan, opts);
+    expect(r.commands[0].tool).toBe('ffmpeg');
+    const fc = r.commands[0].args.join(' ');
+    expect(fc).toContain('atrim=start=9.850:end=14.000');
+    expect(fc).toContain('adelay=4850:all=1');
+    expect(r.commands.some((c) => c.tool === 'cut')).toBe(false);
+  });
+
+  it('adds no duck stage by default', () => {
+    const plan = editPlanSchema.parse({ version: 1, sourceFiles: ['f1'] });
+    const r = editPlanToCommands(plan, opts);
+    expect(r.commands.some((c) => c.args.join(' ').includes('amix'))).toBe(false);
+  });
+
+  it('mixes a ducked music bed when duck is on, before loudness', () => {
+    const plan = editPlanSchema.parse({
+      version: 1, sourceFiles: ['f1'],
+      audio: { duck: true, musicTrackId: 'm1' },
+      captions: { styleId: 'clean', words: [{ word: 'a', start: 1, end: 2 }] },
+    });
+    const r = editPlanToCommands(plan, { inputs: { f1: '/media/f1.mp4', m1: '/media/m1.mp3' }, outputDir: '/media/jobs', jobId: 'j1' });
+    const duck = r.commands.find((c) => c.args.join(' ').includes('[musicduck]'));
+    expect(duck).toBeDefined();
+    expect(duck!.args.join(' ')).toContain('between(t\\,0.920\\,2.250)');
+    expect(duck!.args.join(' ')).toContain('amix=inputs=2:duration=first:normalize=0');
+    const loud = r.commands.findIndex((c) => c.tool === 'loudness');
+    expect(r.commands.indexOf(duck!)).toBeLessThan(loud);
+  });
+
+  it('applies a constant floor when duck is on but there are no words', () => {
+    const plan = editPlanSchema.parse({ version: 1, sourceFiles: ['f1'], audio: { duck: true, musicTrackId: 'm1' } });
+    const r = editPlanToCommands(plan, { inputs: { f1: '/media/f1.mp4', m1: '/media/m1.mp3' }, outputDir: '/media/jobs', jobId: 'j1' });
+    const duck = r.commands.find((c) => c.args.join(' ').includes('[musicduck]'));
+    expect(duck!.args.join(' ')).toContain('[1:a]volume=0.1259[musicduck]');
+  });
+});
