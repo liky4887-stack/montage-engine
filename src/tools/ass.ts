@@ -54,22 +54,51 @@ export type AssOptions = {
   // as a \\p1 vector underlay in the label colour, sized from the keyword's
   // widthPx (measured at the keyword size) plus padding; skipped without it.
   keywordLabel?: { color: string; padX?: number }; // e.g. { color: '#C4412F' }
+  // E1 (RESEARCH-DEEP.md): BBC readability floor, ~0.3s minimum per word on
+  // screen. Words shorter than wordFloorMs are collected into
+  // report.wordFloorViolations. The caption text is never changed silently -
+  // merging short words into a neighbour needs the owner's approval, so the
+  // driver reports violations and asks. 0 disables the check.
+  wordFloorMs?: number; // default 300
+  report?: AssBuildReport;
 };
+
+export type WordFloorViolation = { word: string; start: number; end: number; durationMs: number };
+
+// Out-param bag a driver passes to buildAss to receive validation findings.
+export type AssBuildReport = { wordFloorViolations?: WordFloorViolation[] };
+
+// Words whose on-screen time is under the readability floor. Duration is
+// measured from the word's own timing (appear mode shows each word exactly
+// that long). floorMs <= 0 disables the check.
+export function wordFloorViolations(
+  words: Array<{ word: string; start: number; end: number }>,
+  floorMs = 300
+): WordFloorViolation[] {
+  if (floorMs <= 0) return [];
+  return words
+    .map((w) => ({ word: w.word, start: w.start, end: w.end, durationMs: Math.round((w.end - w.start) * 1000) }))
+    .filter((v) => v.durationMs < floorMs);
+}
 
 // depthPx: ink depth below the baseline, measured with the caption font.
 // Supplied per word so 'appear' mode can hold every baseline on one line
 // (an2 anchors the ink box bottom, which varies with descenders).
 export type AssWord = StyledWord & { widthPx?: number; depthPx?: number; estimated?: boolean };
 
-// The reference style as engine defaults (owner, 2026-12-04): cream text
-// ~25% up from the bottom, phrase grouping, and - per the owner's 1:49-1:50
-// AM corrections - words appearing one by one as spoken (no dim base line),
-// no scale/pop animation anywhere, and keywords shown first as normal words,
-// then covered by the red label in a right-to-left sweep at body size. The
-// older stacked/clip modes stay available but are no longer the default.
+// The reference style as engine defaults (owner, 2026-12-04): white body
+// text (owner dropped the cream #F6DEBE the same day - professional/broadcast
+// captions are white, RESEARCH-DEEP.md section 5; the red keyword label
+// stays), ~25% up from the bottom, phrase grouping, and - per the owner's
+// 1:49-1:50 AM corrections - words appearing one by one as spoken (no dim
+// base line), no scale/pop animation anywhere, and keywords shown first as
+// normal words, then covered by the red label in a right-to-left sweep at
+// body size. The older stacked/clip modes stay available but are no longer
+// the default.
 export const REFERENCE_CAPTION_STYLE: Partial<AssOptions> = {
   size: 68,
   marginV: 320,
+  primaryColor: '#FFFFFF',
   highlight: 'appear',
   grouping: 'phrased',
 };
@@ -291,6 +320,8 @@ function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number, cueE
 }
 
 export function buildAss(words: StyledWord[], opts: AssOptions): string {
+  const floorMs = opts.wordFloorMs ?? 300;
+  if (opts.report && floorMs > 0) opts.report.wordFloorViolations = wordFloorViolations(words, floorMs);
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
   const marginV = opts.marginV ?? 380;

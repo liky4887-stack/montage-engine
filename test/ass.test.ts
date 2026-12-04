@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildAss, hasStyledWords, hexToAss, REFERENCE_CAPTION_STYLE } from '../src/tools/ass.js';
+import {
+  buildAss,
+  hasStyledWords,
+  hexToAss,
+  REFERENCE_CAPTION_STYLE,
+  wordFloorViolations,
+  AssBuildReport,
+} from '../src/tools/ass.js';
 
 const words = [
   { word: 'Essa', start: 0, end: 0.3 },
@@ -301,5 +308,44 @@ describe('pagination v2 page overlap trim', () => {
       highlight: 'appear', spacePx: 30, marginV: 320, keywordLabel: { color: '#C4412F' },
     });
     expect(ass).not.toContain(',Keyword,');
+  });
+});
+
+describe('E1 word-duration floor (wordFloorViolations)', () => {
+  const base = { baseFont: 'thmanyah serif display', size: 68, primaryColor: '#FFFFFF' };
+
+  it('flags words shorter than the 300ms floor, with measured durations', () => {
+    const v = wordFloorViolations([
+      { word: 'سهله', start: 0.9, end: 1.9 },
+      { word: 'يلا', start: 7.68, end: 7.9 },
+    ]);
+    expect(v).toEqual([{ word: 'يلا', start: 7.68, end: 7.9, durationMs: 220 }]);
+  });
+
+  it('buildAss reports violations through the report out-param', () => {
+    const report: AssBuildReport = {};
+    buildAss(
+      [
+        { word: 'خير', start: 6.5, end: 6.72 },
+        { word: 'يلا', start: 7.68, end: 7.9 },
+      ],
+      { ...base, report }
+    );
+    expect(report.wordFloorViolations).toHaveLength(2);
+  });
+
+  it('respects a custom floor and the 0 kill-switch', () => {
+    const words = [{ word: 'a', start: 0, end: 0.2 }];
+    expect(wordFloorViolations(words, 100)).toEqual([]);
+    expect(wordFloorViolations(words, 0)).toEqual([]);
+    const report: AssBuildReport = {};
+    buildAss(words, { ...base, wordFloorMs: 0, report });
+    expect(report.wordFloorViolations).toBeUndefined();
+  });
+});
+
+describe('white caption default (owner 2026-12-04)', () => {
+  it('REFERENCE_CAPTION_STYLE carries white, not cream', () => {
+    expect(REFERENCE_CAPTION_STYLE.primaryColor).toBe('#FFFFFF');
   });
 });
