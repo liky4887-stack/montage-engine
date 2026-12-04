@@ -271,3 +271,35 @@ describe('ASS builder (multi-font captions)', () => {
     expect(ass).not.toContain('\\pos(');
   });
 });
+
+describe('pagination v2 page overlap trim', () => {
+  it('a page never outlives the next page start, even with overlapping timings', () => {
+    const words = [
+      { word: 'aaaa', start: 0, end: 0.4, widthPx: 100 },
+      { word: 'bbbb', start: 0.4, end: 0.8, widthPx: 100 },
+      { word: 'cccc', start: 0.8, end: 1.2, widthPx: 100 },
+      { word: 'dddd', start: 1.2, end: 1.75, widthPx: 100 }, // cap break; end overlaps next page
+      { word: 'eeee', start: 1.7, end: 2.0, widthPx: 100 },
+      { word: 'ffff', start: 2.0, end: 2.3, widthPx: 100 }, // second page has 2 words: no lone-word merge
+    ];
+    const ass = buildAss(words, {
+      baseFont: 'Montserrat', size: 68, primaryColor: '#FFFFFF',
+      highlight: 'appear', spacePx: 20, marginV: 320,
+    });
+    // first page's events end at 1.70 (next page start), not the word's 1.75
+    expect(ass).toContain(',0:00:01.70,Base');
+    expect(ass).not.toContain(',0:00:01.75,Base');
+  });
+
+  it('estimated words never get the keyword label wipe', () => {
+    const words = [
+      { word: 'ذنوب', start: 0.5, end: 1.4, style: { color: '#F6DEBE' }, widthPx: 200, estimated: true },
+      { word: 'الخلوات', start: 1.4, end: 2, widthPx: 180 },
+    ];
+    const ass = buildAss(words, {
+      baseFont: 'thmanyah serif display', size: 68, primaryColor: '#F6DEBE',
+      highlight: 'appear', spacePx: 30, marginV: 320, keywordLabel: { color: '#C4412F' },
+    });
+    expect(ass).not.toContain(',Keyword,');
+  });
+});

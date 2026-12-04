@@ -50,11 +50,16 @@ export function wordsToSrt(words: TimedWord[], grouping: 'fixed' | 'phrased' = '
 // grouping breaks at speech pauses and sentence punctuation first, keeps the
 // word/duration caps as backstops, then merges lone single-word cues into a
 // neighbour that fits.
+// Pagination v2 (2026-12-04 study, RESEARCH.md section B): page-break rules
+// from professional word-by-word captioning - new page at 4 words OR ~34
+// characters OR a speech gap over 450ms, so a page never reads as homework.
 export type PhrasedCueOptions = {
-  pauseSec?: number; // break at inter-word gaps above this; default 0.5
-  maxWords?: number; // hard cap per cue; default 5
+  pauseSec?: number; // break at inter-word gaps above this; default 0.45
+  maxWords?: number; // hard cap per cue; default 4
+  maxChars?: number; // hard cap per cue length incl. spaces; default 34
   maxSec?: number; // hard cap per cue duration; default 2.5
   mergeSlack?: number; // single-word merges may exceed maxSec by this factor; default 1.6
+  mergeWordSlack?: number; // single-word merges may exceed maxWords by this; default 1
 };
 
 // Sentence/clause-ending punctuation, Arabic and Latin.
@@ -64,10 +69,14 @@ export function groupWordsIntoCuesPhrased(
   words: TimedWord[],
   opts: PhrasedCueOptions = {}
 ): TimedWord[][] {
-  const pauseSec = opts.pauseSec ?? 0.5;
-  const maxWords = opts.maxWords ?? MAX_WORDS_PER_CUE;
+  const pauseSec = opts.pauseSec ?? 0.45;
+  const maxWords = opts.maxWords ?? 4;
+  const maxChars = opts.maxChars ?? 34;
   const maxSec = opts.maxSec ?? MAX_CUE_SECONDS;
   const mergeMaxSec = maxSec * (opts.mergeSlack ?? 1.6);
+  const mergeMaxWords = maxWords + (opts.mergeWordSlack ?? 1);
+  const cueChars = (cue: TimedWord[]) =>
+    cue.reduce((sum, w) => sum + w.word.length, 0) + Math.max(0, cue.length - 1);
 
   const hard: TimedWord[][] = [];
   // boundaryBefore[i] marks cues CREATED by a pause/punctuation break: the
@@ -82,7 +91,10 @@ export function groupWordsIntoCuesPhrased(
     const boundary = gap > pauseSec || SENTENCE_END_RE.test(prev?.word ?? '');
     const breaks =
       current.length > 0 &&
-      (boundary || current.length >= maxWords || word.end - cueStart > maxSec);
+      (boundary ||
+        current.length >= maxWords ||
+        cueChars(current) + 1 + word.word.length > maxChars ||
+        word.end - cueStart > maxSec);
     if (breaks) {
       hard.push(current);
       boundaryBefore.push(pendingBoundary);
@@ -109,6 +121,7 @@ export function groupWordsIntoCuesPhrased(
         !SENTENCE_END_RE.test(cue[0].word) && // the lone word itself ends a sentence
         next[0].start - cue[0].end <= pauseSec &&
         next.length + 1 <= maxWords &&
+        cueChars(next) + 1 + cue[0].word.length <= maxChars &&
         next[next.length - 1].end - cue[0].start <= mergeMaxSec;
       if (forward) {
         cues.push([cue[0], ...next]);
@@ -120,7 +133,8 @@ export function groupWordsIntoCuesPhrased(
         prevCue &&
         !boundaryBefore[i] && // a pause/punctuation boundary created this cue
         cue[0].start - prevCue[prevCue.length - 1].end <= pauseSec &&
-        prevCue.length + 1 <= maxWords &&
+        prevCue.length + 1 <= mergeMaxWords &&
+        cueChars(prevCue) + 1 + cue[0].word.length <= maxChars + 8 && // merge slack on chars
         cue[0].end - prevCue[0].start <= mergeMaxSec;
       if (backward) {
         prevCue.push(cue[0]);

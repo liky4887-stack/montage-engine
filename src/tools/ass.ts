@@ -59,7 +59,7 @@ export type AssOptions = {
 // depthPx: ink depth below the baseline, measured with the caption font.
 // Supplied per word so 'appear' mode can hold every baseline on one line
 // (an2 anchors the ink box bottom, which varies with descenders).
-export type AssWord = StyledWord & { widthPx?: number; depthPx?: number };
+export type AssWord = StyledWord & { widthPx?: number; depthPx?: number; estimated?: boolean };
 
 // The reference style as engine defaults (owner, 2026-12-04): cream text
 // ~25% up from the bottom, phrase grouping, and - per the owner's 1:49-1:50
@@ -171,11 +171,11 @@ function rtlCueText(cue: StyledWord[], baseFont: string, primary: string): strin
 // each keyword event is a single word, which cannot misorder.
 const KEYWORD_POP = { fromScale: 75, settleMs: 260, accel: 0.6 };
 
-function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, entranceTag: string): string[] {
+function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, entranceTag: string, cueEndSec?: number): string[] {
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
   const start = assTime(cue[0].start);
-  const end = assTime(cue[cue.length - 1].end);
+  const end = assTime(Math.min(cue[cue.length - 1].end, cueEndSec ?? Infinity));
   const kwSize = Math.round(opts.size * (opts.keywordScale ?? 2.4));
   const kwLineH = Math.round(kwSize * 1.35);
   const kwEntrance = `{\\fscx${KEYWORD_POP.fromScale}\\fscy${KEYWORD_POP.fromScale}\\t(0,${KEYWORD_POP.settleMs},${KEYWORD_POP.accel},\\fscx100\\fscy100)}`;
@@ -242,10 +242,10 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
 // base, no scale tags. A keyword word gets a second event on the Keyword
 // style (BorderStyle-3 red label, body size) whose animated \clip sweeps
 // the label in right-to-left over the still-visible base word.
-function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number): string[] {
+function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number, cueEndSec?: number): string[] {
   const playResX = opts.playResX ?? 720;
   const playResY = opts.playResY ?? 1280;
-  const end = assTime(cue[cue.length - 1].end);
+  const end = assTime(Math.min(cue[cue.length - 1].end, cueEndSec ?? Infinity));
   const widthsReady =
     opts.spacePx !== undefined && cue.every((w) => (w as AssWord).widthPx !== undefined);
   if (!widthsReady) {
@@ -266,7 +266,12 @@ function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number): str
     const left = cursor - width;
     const cx = Math.round((cursor + left) / 2);
     const y = Math.round(baseY + ((w as AssWord).depthPx ?? 0));
-    const isKeyword = opts.keywordLabel && w.style && (w.style.font || w.style.color || w.style.italic);
+    // estimated-timing words never get the keyword label (RESEARCH.md B4)
+    const isKeyword =
+      opts.keywordLabel &&
+      w.style &&
+      (w.style.font || w.style.color || w.style.italic) &&
+      !(w as AssWord).estimated;
     const wordText = isKeyword
       ? assEscape(w.word)
       : styledWordText(w, opts.baseFont, opts.primaryColor);
@@ -332,12 +337,16 @@ export function buildAss(words: StyledWord[], opts: AssOptions): string {
       : `{\\fscx${fromScale}\\fscy${fromScale}\\t(0,${settleMs},${accel},\\fscx100\\fscy100)}`;
 
   const stacked = (opts.layout ?? 'single') === 'stacked';
-  const lines = cues.flatMap((cue) => {
+  const lines = cues.flatMap((cue, cueIndex) => {
     const cueWords = cue as StyledWord[];
-    if (opts.highlight === 'appear') return appearEvents(cueWords, opts, marginV);
-    if (stacked) return stackedEvents(cueWords, opts, marginV, entranceTag);
+    // Pagination v2: a page never outlives the next page's first word, so
+    // pages can never overlap even when the source timings do.
+    const nextStart = (cues[cueIndex + 1] as StyledWord[] | undefined)?.[0]?.start;
+    const cueEndSec = Math.min(cueWords[cueWords.length - 1].end, nextStart ?? Infinity);
+    if (opts.highlight === 'appear') return appearEvents(cueWords, opts, marginV, cueEndSec);
+    if (stacked) return stackedEvents(cueWords, opts, marginV, entranceTag, cueEndSec);
     const start = assTime(cue[0].start);
-    const end = assTime(cue[cue.length - 1].end);
+    const end = assTime(cueEndSec);
     const hasStyled = cueWords.some((w) => w.style && (w.style.font || w.style.color || w.style.italic));
     const body =
       hasStyled && cueWords.some((w) => RTL_RE.test(w.word))

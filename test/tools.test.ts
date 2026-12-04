@@ -70,27 +70,53 @@ describe('wordsToSrt', () => {
   });
 
   it('phrased grouping leaves an unmergeable lone word alone', () => {
-    // previous cue is already at the word cap: no merge possible.
-    const words = Array.from({ length: 5 }, (_, i) => ({
+    // previous cue is at the cap and the merge would blow the duration slack:
+    // the lone word keeps its own page.
+    const words = Array.from({ length: 4 }, (_, i) => ({
       word: `w${i}`,
       start: i * 0.3,
       end: i * 0.3 + 0.3,
     }));
-    words.push({ word: 'qabl', start: 1.5, end: 3.4 }); // lone after cap break; 3.4-0 > slack
+    words.push({ word: 'qabl', start: 1.2, end: 5.0 }); // 5.0-0 = 5s > 2.5*1.6 slack
     const cues = groupWordsIntoCuesPhrased(words);
     expect(cues.length).toBe(2);
     expect(cues[1].map((w) => w.word)).toEqual(['qabl']);
   });
 
-  it('phrased grouping keeps the hard word cap', () => {
+  it('phrased grouping keeps the hard word cap (pagination v2: 4 words)', () => {
     const words = Array.from({ length: 7 }, (_, i) => ({
       word: `w${i}`,
       start: i * 0.3,
       end: i * 0.3 + 0.3,
     }));
     const cues = groupWordsIntoCuesPhrased(words);
-    expect(cues[0].length).toBe(5);
+    expect(cues[0].length).toBe(4);
+    expect(cues[1].length).toBe(3);
+  });
+
+  it('pagination v2 breaks at the 34-character page limit', () => {
+    // 4 words of 8 chars = 35 chars with spaces: over the 34 cap, so the
+    // page breaks after the third word even though the word cap allows 4.
+    const words = Array.from({ length: 5 }, (_, i) => ({
+      word: 'aaaaaaaa',
+      start: i * 0.3,
+      end: i * 0.3 + 0.3,
+    }));
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues[0].length).toBe(3);
     expect(cues[1].length).toBe(2);
+  });
+
+  it('pagination v2 breaks at speech gaps over 450ms but not under', () => {
+    const words = [
+      { word: 'one', start: 0, end: 0.3 },
+      { word: 'two', start: 0.74, end: 1.0 }, // 0.44s gap: same page
+      { word: 'three', start: 1.47, end: 1.8 }, // 0.47s gap: new page
+    ];
+    const cues = groupWordsIntoCuesPhrased(words);
+    expect(cues.length).toBe(2);
+    expect(cues[0].map((w) => w.word)).toEqual(['one', 'two']);
+    expect(cues[1].map((w) => w.word)).toEqual(['three']);
   });
 
   it('splits cues at the word cap', () => {
