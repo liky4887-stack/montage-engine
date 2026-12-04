@@ -54,6 +54,12 @@ export type AssOptions = {
   // as a \\p1 vector underlay in the label colour, sized from the keyword's
   // widthPx (measured at the keyword size) plus padding; skipped without it.
   keywordLabel?: { color: string; padX?: number }; // e.g. { color: '#C4412F' }
+  // Active-word pop (idea from the peakcut review, RESEARCH.md section C;
+  // original implementation): while a word is being spoken it renders at
+  // activeWordPopPct percent of its size, then settles back. Positions are
+  // computed once from the unscaled widths, so neighbours never move. Off by
+  // default (undefined): it changes the look, so a project opts in.
+  activeWordPopPct?: number; // e.g. 115; appear mode only, needs widthPx
   // E1 (RESEARCH-DEEP.md): BBC readability floor, ~0.3s minimum per word on
   // screen. Words shorter than wordFloorMs are collected into
   // report.wordFloorViolations. The caption text is never changed silently -
@@ -283,6 +289,40 @@ function stackedEvents(cue: StyledWord[], opts: AssOptions, marginV: number, ent
 }
 
 
+// One word's base events. Without activeWordPopPct: a single event for the
+// whole page. With it: a scaled event while the word is spoken, then the
+// normal one - same anchor point, so the growth never pushes a neighbour.
+function popEvents(
+  w: StyledWord,
+  cx: number,
+  y: number,
+  end: string,
+  wordText: string,
+  opts: AssOptions
+): string[] {
+  const pct = opts.activeWordPopPct;
+  if (!pct || pct === 100 || w.end >= Number.MAX_SAFE_INTEGER) {
+    return [`Dialogue: 0,${assTime(w.start)},${end},Base,,0,0,0,,{\\an2\\pos(${cx},${y})}${wordText}`];
+  }
+  const endSec = end;
+  // end is a formatted ASS time of the page end; pop only while spoken
+  const spokenEnd = w.end;
+  const pageEndSec = assTimeToSec(endSec);
+  if (!(spokenEnd > w.start) || spokenEnd >= pageEndSec) {
+    return [`Dialogue: 0,${assTime(w.start)},${end},Base,,0,0,0,,{\\an2\\pos(${cx},${y})}${wordText}`];
+  }
+  return [
+    `Dialogue: 0,${assTime(w.start)},${assTime(spokenEnd)},Base,,0,0,0,,{\\an2\\pos(${cx},${y})\\fscx${pct}\\fscy${pct}}${wordText}`,
+    `Dialogue: 0,${assTime(spokenEnd)},${end},Base,,0,0,0,,{\\an2\\pos(${cx},${y})}${wordText}`,
+  ];
+}
+
+function assTimeToSec(t: string): number {
+  const m = t.match(/(\d+):(\d\d):(\d\d)\.(\d\d)/);
+  if (!m) return 0;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 100;
+}
+
 // 'appear' highlight: one Dialogue per word, positioned absolutely so words
 // pop in place (RTL: word 0 rightmost, the line grows leftward). No dim
 // base, no scale tags. A keyword word gets a second event on the Keyword
@@ -321,9 +361,7 @@ function appearEvents(cue: StyledWord[], opts: AssOptions, marginV: number, cueE
     const wordText = isKeyword
       ? assEscape(w.word)
       : styledWordText(w, opts.baseFont, opts.primaryColor);
-    events.push(
-      `Dialogue: 0,${assTime(w.start)},${end},Base,,0,0,0,,{\\an2\\pos(${cx},${y})}${wordText}`
-    );
+    events.push(...popEvents(w, cx, y, end, wordText, opts));
     if (isKeyword) {
       const r = Math.min(playResX, Math.round(cursor + space / 2));
       const l = Math.max(0, Math.round(left - space / 2));

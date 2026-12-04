@@ -413,3 +413,46 @@ describe('E7 first-frame hook check', () => {
     expect(report.hookCheck?.leadInOk).toBe(true);
   });
 });
+
+describe('buildAss activeWordPopPct (appear mode)', () => {
+  const popWords = [
+    { word: 'واحد', start: 0, end: 0.4, widthPx: 100, depthPx: 10 },
+    { word: 'اثنان', start: 0.4, end: 0.9, widthPx: 120, depthPx: 12 },
+    { word: 'ثلاثة', start: 0.9, end: 1.5, widthPx: 140, depthPx: 11 },
+  ];
+  const baseOpts = {
+    ...REFERENCE_CAPTION_STYLE,
+    baseFont: 'Montserrat',
+    size: 64,
+    primaryColor: '#FFFFFF',
+    highlight: 'appear' as const,
+    spacePx: 20,
+  };
+
+  it('splits spoken words into a scaled event plus a normal one, same anchor', () => {
+    const ass = buildAss(popWords as any, { ...baseOpts, activeWordPopPct: 115 });
+    const events = ass.split('\n').filter((l) => l.startsWith('Dialogue:'));
+    // word 1 and 2 split (2 events each), last word spans the page: 1 event
+    expect(events.length).toBe(5);
+    expect(events[0]).toContain('\\fscx115\\fscy115');
+    expect(events[0]).toContain('0:00:00.00,0:00:00.40');
+    expect(events[1]).toContain('0:00:00.40');
+    expect(events[1]).not.toContain('fscx');
+    // anchors identical across the pair
+    const anchor = (l: string) => l.match(/\\pos\((\d+),(\d+)\)/)![0];
+    expect(anchor(events[0])).toBe(anchor(events[1]));
+  });
+
+  it('positions do not change when pop is enabled (neighbours never move)', () => {
+    const plain = buildAss(popWords as any, baseOpts);
+    const popped = buildAss(popWords as any, { ...baseOpts, activeWordPopPct: 115 });
+    const anchors = (a: string) =>
+      [...a.matchAll(/\\pos\(\d+,\d+\)/g)].map((m) => m[0]).sort();
+    expect([...new Set(anchors(popped))]).toEqual([...new Set(anchors(plain))]);
+  });
+
+  it('off by default: no fscx tags without the option', () => {
+    const ass = buildAss(popWords as any, baseOpts);
+    expect(ass).not.toContain('fscx');
+  });
+});
